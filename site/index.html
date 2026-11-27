@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>像什麼</title>
+  <meta name="description" content="從日常物件出發的觀察、聯想、想像與寫作模組">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23fff'/%3E%3Ccircle cx='16' cy='13' r='9' fill='%234c9a3d'/%3E%3Crect x='13' y='18' width='6' height='10' fill='%23a9c96f'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+</head>
+<body data-mode="library">
+  <canvas id="stage" aria-hidden="true"></canvas>
+
+  <header id="top">
+    <a id="back" href="#/" hidden></a>
+    <h1 id="title">像什麼</h1>
+    <a id="pick" hidden></a>
+    <nav id="cats" aria-label="分類"></nav>
+    <div id="top-right">
+      <button type="button" id="undo" class="icon-btn" aria-label="復原" title="復原" hidden></button>
+      <button type="button" id="redo" class="icon-btn" aria-label="重做" title="重做" hidden></button>
+      <a id="works-link" href="#/works" hidden></a>
+    </div>
+  </header>
+
+  <main>
+    <nav id="assets" aria-label="素材"></nav>
+    <div id="label" aria-hidden="true"></div>
+    <div id="ui-observe"></div>
+    <div id="ui-scene"></div>
+    <div id="ui-write"></div>
+    <div id="ui-works"></div>
+  </main>
+
+  <nav id="steps" aria-label="步驟" hidden></nav>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
