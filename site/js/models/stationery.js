@@ -1,4 +1,4 @@
-import { G, box, cyl, cone, torus, tube, put, add } from './kit.js';
+import { G, box, cyl, cone, torus, tube, extrude, put, add } from './kit.js';
 
 const PI = Math.PI;
 
@@ -43,12 +43,31 @@ export function scissors() {
   const g = G();
   const steel = '#c9ced6';
   const red = '#e2483d';
+  // 兩片各自從握環一路延伸到刀尖，在軸釘交叉：握環在右的那片，刀尖偏左
+  [1, -1].forEach((s) => {
+    const half = G();
+    add(half,
+      put(extrude([[-0.11 * s, -0.14], [0.03 * s, -0.14], [0.03 * s, 0.95], [-0.11 * s, 0.6]], 0.03, steel), 0, 0, 0),
+      put(extrude([[-0.11 * s, -0.1], [0.03 * s, -0.1], [0.24 * s, -0.52], [0.1 * s, -0.56]], 0.05, red), 0, 0, 0),
+      put(torus(0.17, 0.05, red, 6, 14), 0.2 * s, -0.72, 0, 0, 0, 0, 1, 1.25, 1),
+    );
+    put(half, 0, 1.0, s * 0.02, 0, 0, s * 0.22);
+    g.add(half);
+  });
+  add(g, put(cyl(0.045, 0.045, 0.1, '#555555', 8), 0, 1.0, 0, PI / 2, 0, 0));
+  return g;
+}
+
+export function book() {
+  const g = G();
+  const cover = '#3d6fd1';
   add(g,
-    put(box(0.13, 1.0, 0.03, steel), 0.09, 0.75, 0.02, 0, 0, 0.17),
-    put(box(0.13, 1.0, 0.03, steel), -0.09, 0.75, -0.02, 0, 0, -0.17),
-    put(cyl(0.05, 0.05, 0.09, '#555555', 8), 0, 0.32, 0, PI / 2, 0, 0),
-    put(torus(0.19, 0.055, red, 6, 14), 0.24, 0.02, 0, 0, 0, 0, 1, 1.25, 1),
-    put(torus(0.19, 0.055, red, 6, 14), -0.24, 0.02, 0, 0, 0, 0, 1, 1.25, 1),
+    put(box(0.66, 0.9, 0.14, '#f6f6f1'), 0.02, 0.47, 0),
+    put(box(0.7, 0.94, 0.02, cover), 0, 0.47, 0.08),
+    put(box(0.7, 0.94, 0.02, cover), 0, 0.47, -0.08),
+    put(box(0.03, 0.94, 0.18, cover), -0.35, 0.47, 0),
+    put(box(0.36, 0.16, 0.01, '#f2c230'), 0.02, 0.68, 0.094),
+    put(box(0.36, 0.03, 0.01, '#f2c230'), 0.02, 0.2, 0.094),
   );
   return g;
 }

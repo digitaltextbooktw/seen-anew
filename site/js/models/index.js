@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { broccoli, toast, baguette, onigiri, donut, apple, banana } from './food.js';
-import { pencil, eraser, ruler, scissors, clip } from './stationery.js';
-import { cardboard, cup, toothbrush, sponge, washboard, knife } from './daily.js';
+import { broccoli, toast, baguette, onigiri, donut, apple, banana, cottonCandy, bokChoy } from './food.js';
+import { pencil, eraser, ruler, scissors, clip, book } from './stationery.js';
+import { cardboard, cup, toothbrush, sponge, knife, bowl, crown, phone, laptop } from './daily.js';
+import { tree, factory, school, bicycle } from './outdoor.js';
 import { chair, table, lamp, sofa } from './furniture.js';
 import { cat, dog, fish, bird } from './animals.js';
 import { person, kid } from './people.js';
@@ -13,6 +14,7 @@ export const CATEGORIES = [
   { id: 'furniture', name: '家具' },
   { id: 'animal', name: '動物' },
   { id: 'people', name: '人物' },
+  { id: 'outdoor', name: '戶外' },
 ];
 
 /** size：放進場景時的自然大小（最長邊，世界單位） */
@@ -38,13 +40,23 @@ export const ASSETS = [
   { id: 'sponge', name: '海綿', cat: 'daily', size: 0.45, build: sponge },
   { id: 'apple', name: '蘋果', cat: 'food', size: 0.45, build: apple },
   { id: 'bird', name: '鳥', cat: 'animal', size: 0.5, build: bird },
-  { id: 'washboard', name: '洗衣板', cat: 'daily', size: 1.1, build: washboard },
+  { id: 'book', name: '書', cat: 'stationery', size: 0.55, build: book },
+  { id: 'tree', name: '大樹', cat: 'outdoor', size: 3.0, build: tree },
   { id: 'ruler', name: '尺', cat: 'stationery', size: 0.9, build: ruler },
   { id: 'donut', name: '甜甜圈', cat: 'food', size: 0.45, build: donut },
   { id: 'table', name: '桌子', cat: 'furniture', size: 1.8, build: table },
   { id: 'toothbrush', name: '牙刷', cat: 'daily', size: 0.7, build: toothbrush },
   { id: 'banana', name: '香蕉', cat: 'food', size: 0.6, build: banana },
   { id: 'clip', name: '迴紋針', cat: 'stationery', size: 0.3, build: clip },
+  { id: 'cottoncandy', name: '棉花糖', cat: 'food', size: 0.9, build: cottonCandy },
+  { id: 'bicycle', name: '腳踏車', cat: 'outdoor', size: 1.7, build: bicycle },
+  { id: 'phone', name: '手機', cat: 'daily', size: 0.32, build: phone },
+  { id: 'bokchoy', name: '青菜', cat: 'food', size: 0.6, build: bokChoy },
+  { id: 'school', name: '學校', cat: 'outdoor', size: 3.6, build: school },
+  { id: 'crown', name: '王冠', cat: 'daily', size: 0.5, build: crown },
+  { id: 'bowl', name: '鐵碗', cat: 'daily', size: 0.5, build: bowl },
+  { id: 'laptop', name: '電腦', cat: 'daily', size: 0.7, build: laptop },
+  { id: 'factory', name: '工廠', cat: 'outdoor', size: 3.2, build: factory },
 ];
 
 const byId = new Map(ASSETS.map((a) => [a.id, a]));

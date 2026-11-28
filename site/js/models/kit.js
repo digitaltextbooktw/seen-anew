@@ -23,11 +23,25 @@ export function tube(points, r, c) {
   return mesh(new THREE.TubeGeometry(curve, points.length * 6, r, 6, false), c);
 }
 
-export function extrude(points, depth, c) {
+export function extrude(points, depth, c, bevel = 0) {
   const shape = new THREE.Shape(points.map((p) => new THREE.Vector2(p[0], p[1])));
-  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+  const geo = new THREE.ExtrudeGeometry(shape, bevel
+    ? { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 }
+    : { depth, bevelEnabled: false });
   geo.translate(0, 0, -depth / 2);
   return mesh(geo, c);
+}
+
+/** 兩點之間的直桿 */
+export const rod = (a, b, r, c) => tube([a, b], r, c);
+
+/** 繞 y 軸旋轉的剖面（[半徑, 高度]），內外兩面都畫 */
+const latheMats = new Map();
+export function lathe(points, c, seg = 16) {
+  if (!latheMats.has(c)) {
+    latheMats.set(c, new THREE.MeshStandardMaterial({ color: c, flatShading: true, roughness: 1, metalness: 0, side: THREE.DoubleSide }));
+  }
+  return new THREE.Mesh(new THREE.LatheGeometry(points.map((p) => new THREE.Vector2(p[0], p[1])), seg), latheMats.get(c));
 }
 
 export function put(o, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {

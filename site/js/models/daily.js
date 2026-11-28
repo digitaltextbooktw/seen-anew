@@ -1,4 +1,4 @@
-import { G, box, cyl, torus, extrude, put, add } from './kit.js';
+import { G, box, cyl, cone, ball, torus, extrude, lathe, put, add } from './kit.js';
 
 const PI = Math.PI;
 
@@ -28,10 +28,12 @@ export function cup() {
 export function toothbrush() {
   const t = G();
   add(t,
-    put(box(0.1, 1.2, 0.07, '#3db6c9'), 0, 0, 0),
-    put(box(0.13, 0.32, 0.07, '#3db6c9'), 0, 0.72, 0),
-    put(box(0.11, 0.27, 0.12, '#ffffff'), 0, 0.72, 0.09),
-    put(box(0.11, 0.09, 0.121, '#3db6c9'), 0, 0.72, 0.09),
+    // 各塊的面互相錯開或只在內部相接，避免同一平面疊兩個顏色
+    put(box(0.1, 1.3, 0.07, '#3db6c9'), 0, 0, 0),
+    put(box(0.14, 0.36, 0.05, '#3db6c9'), 0, 0.8, 0),
+    put(box(0.11, 0.09, 0.1, '#ffffff'), 0, 0.71, 0.07),
+    put(box(0.11, 0.09, 0.1, '#3db6c9'), 0, 0.8, 0.07),
+    put(box(0.11, 0.09, 0.1, '#ffffff'), 0, 0.89, 0.07),
   );
   const g = G();
   t.rotation.z = -0.55;
@@ -52,19 +54,72 @@ export function sponge() {
   return g;
 }
 
-export function washboard() {
+export function bowl() {
   const g = G();
-  const wood = '#b98850';
   add(g,
-    put(box(0.09, 1.6, 0.09, wood), -0.42, 0.8, 0),
-    put(box(0.09, 1.6, 0.09, wood), 0.42, 0.8, 0),
-    put(box(0.84, 0.36, 0.07, '#c99a62'), 0, 1.38, 0),
-    put(box(0.84, 0.09, 0.07, wood), 0, 0.28, 0),
-    put(box(0.76, 0.86, 0.02, '#aab2bd'), 0, 0.76, -0.02),
+    put(lathe([[0, 0.03], [0.26, 0.03], [0.3, 0], [0.34, 0.04], [0.52, 0.4], [0.47, 0.4], [0.3, 0.09], [0, 0.09]], '#c9ced6', 18), 0, 0, 0),
+    put(torus(0.495, 0.03, '#e3e6ea', 6, 18), 0, 0.4, 0, PI / 2, 0, 0),
   );
-  for (let i = 0; i < 10; i++) {
-    add(g, put(cyl(0.035, 0.035, 0.76, '#d5d9df', 6), 0, 0.38 + i * 0.085, 0.01, 0, 0, PI / 2));
+  return g;
+}
+
+export function crown() {
+  const g = G();
+  const gold = '#f2c230';
+  add(g,
+    put(lathe([[0.5, 0], [0.5, 0.34], [0.44, 0.34], [0.44, 0]], gold, 12), 0, 0, 0),
+    put(torus(0.5, 0.04, '#d9a514', 6, 12), 0, 0.04, 0, PI / 2, 0, 0),
+  );
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * PI * 2;
+    const x = Math.cos(a) * 0.47;
+    const z = Math.sin(a) * 0.47;
+    add(g,
+      put(cone(0.15, 0.38, gold, 4), x, 0.52, z, 0, PI / 2 - a, 0, 1, 1, 0.4),
+      put(ball(0.06, i % 2 ? '#e2483d' : '#3d6fd1', 1), x, 0.74, z),
+    );
+    const b = a + PI / 6;
+    add(g, put(ball(0.055, i % 2 ? '#3d6fd1' : '#e2483d', 1), Math.cos(b) * 0.5, 0.19, Math.sin(b) * 0.5));
   }
+  return g;
+}
+
+export function phone() {
+  const p = G();
+  add(p,
+    put(box(0.5, 1.0, 0.06, '#2b2b2b'), 0, 0.5, 0),
+    put(box(0.44, 0.92, 0.012, '#8fc7e8'), 0, 0.5, 0.03),
+    put(box(0.12, 0.025, 0.012, '#2b2b2b'), 0, 0.925, 0.036),
+    put(cyl(0.035, 0.035, 0.02, '#555555', 8), 0.15, 0.86, -0.034, PI / 2, 0, 0),
+  );
+  const apps = ['#e2483d', '#f2c230', '#4c9a55', '#ffffff', '#f29bb4', '#3d6fd1', '#ffffff', '#f2b632', '#4c9a55'];
+  apps.forEach((c, i) => {
+    add(p, put(box(0.09, 0.09, 0.008, c), -0.13 + (i % 3) * 0.13, 0.74 - Math.floor(i / 3) * 0.14, 0.04));
+  });
+  const g = G();
+  p.rotation.x = -0.14;
+  g.add(p);
+  return g;
+}
+
+export function laptop() {
+  const g = G();
+  const shell = '#c9ced6';
+  add(g,
+    put(box(1.0, 0.05, 0.7, shell), 0, 0.025, 0),
+    put(box(0.84, 0.012, 0.34, '#555555'), 0, 0.052, -0.08),
+    put(box(0.26, 0.012, 0.15, '#aab2bd'), 0, 0.052, 0.22),
+  );
+  const lid = G();
+  add(lid,
+    put(box(1.0, 0.66, 0.04, shell), 0, 0.33, 0),
+    put(box(0.9, 0.56, 0.012, '#8fc7e8'), 0, 0.33, 0.02),
+    put(box(0.5, 0.05, 0.008, '#ffffff'), -0.14, 0.48, 0.027),
+    put(box(0.7, 0.03, 0.008, '#ffffff'), -0.04, 0.38, 0.027),
+    put(box(0.6, 0.03, 0.008, '#ffffff'), -0.09, 0.31, 0.027),
+  );
+  put(lid, 0, 0.05, -0.35, -0.28, 0, 0);
+  g.add(lid);
   return g;
 }
 

@@ -33,8 +33,15 @@ function bar(w, h, m, x, y, rz = 0) {
   return o;
 }
 
+// 看不見的感應墊：整張貼紙（含兩眼之間的空隙）都抓得到
+const PAD = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+const padGeo = new THREE.PlaneGeometry(0.4, 0.24);
+
 function buildSticker(type) {
   const g = new THREE.Group();
+  const pad = new THREE.Mesh(padGeo, PAD);
+  pad.position.z = 0.006;
+  g.add(pad);
   if (type === 'eyes') {
     [-1, 1].forEach((s) => g.add(disc(0.075, INK, s * 0.085, 0, 0), disc(0.066, WHITE, s * 0.085, 0, 0.002), disc(0.032, INK, s * 0.085 + 0.012, 0, 0.004)));
   } else if (type === 'sleepy') {
@@ -148,6 +155,7 @@ function createWorld() {
 
   function load(stage, data) {
     clear();
+    data.objects = data.objects.filter((o) => getAsset(o.assetId)); // 已下架的素材不再載入
     data.objects.forEach(addNode);
     look(stage, data);
   }
@@ -254,14 +262,29 @@ export function createSceneEditor(stage, { el, onChange }) {
     stage.raycaster.setFromCamera(stage.ndc(ev), stage.camera);
     const hits = stage.raycaster.intersectObjects(world.objects.children, true);
     if (!hits.length) return null;
-    const h = hits[0];
-    let o = h.object;
-    let stickerId = null;
-    while (o && !o.userData.uid) {
-      if (o.userData.stickerId) stickerId = o.userData.stickerId;
-      o = o.parent;
+    const owner = (h) => {
+      let o = h.object;
+      let stickerId = null;
+      let sticker = null;
+      while (o && !o.userData.uid) {
+        if (o.userData.stickerId) { stickerId = o.userData.stickerId; sticker = o; }
+        o = o.parent;
+      }
+      return o ? { uid: o.userData.uid, stickerId, sticker, hit: h } : null;
+    };
+    const first = owner(hits[0]);
+    if (first && first.stickerId) return first;
+    // 貼紙貼在曲面上會有一部分陷進物件裡，射線先碰到物件表面。
+    // 只要貼紙面向鏡頭、又緊貼在最前面那個表面後方，就算點到貼紙。
+    const dir = stage.raycaster.ray.direction;
+    for (const h of hits) {
+      const s = owner(h);
+      if (!s || !s.stickerId) continue;
+      const slack = 0.14 * world.nodes.get(s.uid).wrap.scale.x;
+      if (h.distance - hits[0].distance > slack) break;
+      if (s.sticker.getWorldDirection(_p).dot(dir) < 0) return s;
     }
-    return o ? { uid: o.userData.uid, stickerId, hit: h } : null;
+    return first;
   }
 
   function surfaceHit(n, ndc) {
@@ -369,7 +392,10 @@ export function createSceneEditor(stage, { el, onChange }) {
     }
     const n = node();
     if (h.stickerId) {
-      action = { type: 'sticker', moved: false };
+      // 記下指標與貼紙中心的距離，拖曳時貼紙維持在原本被抓住的位置
+      const c = n.stickers.get(h.stickerId).getWorldPosition(new THREE.Vector3());
+      const sc = stage.toScreen(c.x, c.y, c.z);
+      action = { type: 'sticker', moved: false, ox: ev.clientX - sc.x, oy: ev.clientY - sc.y };
     } else {
       const g = groundPoint(ev);
       action = { type: 'move', dx: g ? n.data.x - g.x : 0, dz: g ? n.data.z - g.z : 0, moved: false };
@@ -401,7 +427,7 @@ export function createSceneEditor(stage, { el, onChange }) {
       world.refresh(n);
     } else if (action.type === 'sticker') {
       const st = stickerData();
-      const at = surfaceHit(n, stage.ndc(ev));
+      const at = surfaceHit(n, stage.ndc({ clientX: ev.clientX - action.ox, clientY: ev.clientY - action.oy }));
       if (st && at) { st.p = at.p; st.n = at.n; world.refresh(n); }
     }
   }
