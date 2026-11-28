@@ -18,8 +18,9 @@ export const store = {
   save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
+      return true;
     } catch {
-      /* 容量滿時維持記憶體內的資料 */
+      return false; // 容量滿時維持記憶體內的資料
     }
   },
   notes(assetId) {

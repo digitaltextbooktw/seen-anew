@@ -101,6 +101,8 @@ body[data-mode="works"] #stage { visibility: hidden; }
 }
 .chip:hover { background: var(--tone-2); }
 .chip:active { transform: translateY(1px); }
+.chip.name { background: none; box-shadow: inset 0 0 0 1.5px var(--ink); font-weight: 700; }
+.chip.name:hover { background: var(--tone); }
 
 .dot {
   display: inline-block;
@@ -432,6 +434,26 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
 }
 .handle:hover { transform: scale(1.12); }
 
+.joints { position: fixed; z-index: 9; top: 0; left: 0; pointer-events: none; }
+.joint {
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  width: 28px;
+  height: 28px;
+  background: #fff;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #fff;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  transition: background-color .12s;
+}
+.joint:hover, .joint:focus-visible { background: var(--ink); }
+.joint:active { cursor: grabbing; background: var(--ink); }
+.pose:disabled { opacity: .35; cursor: not-allowed; background: none; }
+
 .tools {
   position: fixed;
   z-index: 16;
@@ -607,6 +629,8 @@ body[data-mode="works"] #ui-works {
 
 .write-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
 .count { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
+.write-foot .full { margin-left: auto; font-weight: 700; }
+.write-foot .full + .btn { margin: 0 8px; }
 
 /* ---------- 作品 ---------- */
 
@@ -621,6 +645,16 @@ body[data-mode="works"] #ui-works {
 .work img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--tone); outline: 2px solid transparent; transition: outline-color .12s; }
 .work:hover img { outline-color: var(--ink); }
 .work h2 { margin-top: 12px; font-size: 20px; }
+.work p {
+  display: -webkit-box;
+  margin-top: 8px;
+  overflow: hidden;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
 
 .work-one {
   display: grid;

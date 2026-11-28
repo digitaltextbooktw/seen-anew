@@ -8,6 +8,7 @@ export const ICON = {
   undo: svg('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="M8 5L4 9l4 4"/>'),
   redo: svg('<path d="M20 9H10a5 5 0 0 0 0 10h6"/><path d="M16 5l4 4-4 4"/>'),
   pose: svg('<circle cx="12" cy="5" r="2"/><path d="M12 7v7"/><path d="M6 10l6-1 6 1"/><path d="M8 21l4-7 4 7"/>'),
+  hold: svg('<path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V5a1.5 1.5 0 0 1 3 0v6"/><path d="M14 11V7a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7 6 6 0 0 1-5-2.6L3.5 15a1.5 1.5 0 0 1 2.5-1.7L8 15.5"/>'),
   sticker: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/><path d="M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2"/>'),
   copy: svg('<rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/>'),
   trash: svg('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>'),

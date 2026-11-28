@@ -89,16 +89,54 @@ function createWorld() {
     const d = node.data;
     const asset = getAsset(d.assetId);
     const s = asset.size * BASE * d.scale;
-    node.wrap.position.set(d.x, 0, d.z);
+    node.wrap.position.set(d.x, d.y || 0, d.z);
     node.wrap.rotation.y = d.rotY;
     node.wrap.scale.setScalar(s);
     const r = node.model.userData.r * s * 1.15;
     const low = 1 - light;
-    node.shadow.position.set(d.x + low * r * 0.7, 0.012, d.z);
+    node.shadow.position.set(d.x + low * r * 0.7, (d.y || 0) + 0.012, d.z);
     node.shadow.scale.set(r * (1 + low * 0.9), r * 0.8, 1);
+    node.shadow.visible = !d.y; // 放在別的東西上時不畫地面的影子
     d.stickers.forEach((st) => {
       const sn = node.stickers.get(st.id);
       if (sn) applySticker(node, { ...st, node: sn });
+    });
+  }
+
+  /* 疊放：東西可以放在家具上，也可以放在比自己大的東西上。
+     只往「排序較高」的物件上放，兩個物件就不會互相墊高。 */
+  const rank = (d) => {
+    const a = getAsset(d.assetId);
+    return (a.cat === 'furniture' ? 1000 : 0) + a.size * d.scale;
+  };
+  const down = new THREE.Raycaster();
+  const _from = new THREE.Vector3();
+  const DOWN_DIR = new THREE.Vector3(0, -1, 0);
+
+  /** 可以讓這個物件放上去的模型 */
+  function supports(d) {
+    const r = rank(d);
+    const out = [];
+    nodes.forEach((n) => { if (n.data !== d && rank(n.data) > r) out.push(n.model); });
+    return out;
+  }
+
+  /** 這個物件正下方最高的表面高度 */
+  function restY(d) {
+    const under = supports(d);
+    if (!under.length) return 0;
+    down.set(_from.set(d.x, 60, d.z), DOWN_DIR);
+    const hit = down.intersectObjects(under, true)[0];
+    return hit ? Math.max(0, Math.round(hit.point.y * 1000) / 1000) : 0;
+  }
+
+  /** 全部重新落定：底下的東西被移走或縮小時，上面的跟著落下 */
+  function settle() {
+    [...nodes.values()].sort((a, b) => rank(b.data) - rank(a.data)).forEach((n) => {
+      n.wrap.updateMatrixWorld(true);
+      n.data.y = restY(n.data);
+      refresh(n);
+      n.wrap.updateMatrixWorld(true);
     });
   }
 
@@ -108,8 +146,16 @@ function createWorld() {
       node.model.traverse((o) => o.geometry && o.geometry.dispose());
     }
     const asset = getAsset(node.data.assetId);
-    node.model = buildAsset(asset.id, node.data.pose || defaultPose(asset));
+    node.model = buildAsset(asset.id, node.data.pose || defaultPose(asset), { joints: node.data.joints, held: node.data.held });
     node.wrap.add(node.model);
+    // 手上物件原本貼的貼紙照樣畫出來（只顯示，選不到）
+    Object.entries(node.model.userData.held).forEach(([k, item]) => {
+      (node.data.held[k].stickers || []).forEach((st) => {
+        const sn = buildSticker(st.type);
+        item.add(sn);
+        applySticker(node, { ...st, node: sn });
+      });
+    });
   }
 
   function addNode(data) {
@@ -156,11 +202,15 @@ function createWorld() {
   function load(stage, data) {
     clear();
     data.objects = data.objects.filter((o) => getAsset(o.assetId)); // 已下架的素材不再載入
+    data.objects.forEach((o) => {
+      const a = getAsset(o.assetId);
+      if (a.poses && !a.poses.some((p) => p.id === o.pose)) o.pose = defaultPose(a); // 已下架的姿勢
+    });
     data.objects.forEach(addNode);
     look(stage, data);
   }
 
-  return { root, objects, nodes, addNode, setModel, refresh, load, look, clear, buildSticker, applySticker };
+  return { root, objects, nodes, addNode, setModel, refresh, load, look, clear, buildSticker, applySticker, supports, restY, settle };
 }
 
 export function newScene(assetId, pose) {
@@ -168,7 +218,7 @@ export function newScene(assetId, pose) {
 }
 
 /** 把場景資料畫成一張圖（JPEG dataURL） */
-export function captureScene(stage, data) {
+export function captureScene(stage, data, maxW = 1280) {
   const world = createWorld();
   const was = stage.active;
   stage.scene.add(world.root);
@@ -180,7 +230,7 @@ export function captureScene(stage, data) {
   world.load(stage, data);
   stage.render();
   const src = stage.canvas;
-  const w = Math.min(1280, src.width);
+  const w = Math.min(maxW, src.width);
   const h = Math.round((w * src.height) / src.width);
   const out = document.createElement('canvas');
   out.width = w;
@@ -211,15 +261,16 @@ export function createSceneEditor(stage, { el, onChange }) {
   let action = null;
   let history = [];
   let hIndex = -1;
-  let sub = null;          // 'pose' | 'sticker' | null
+  let sub = null;          // 'pose' | 'sticker' | 'hold' | null
   let overlay = false;
   const pointers = new Map();
   let pinch = null;
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const _p = new THREE.Vector3();
   const _box = new THREE.Box3();
+  const _up = new THREE.Vector3();
 
-  let gizmo, tools, bar;
+  let gizmo, tools, bar, jointsEl;
 
   const node = () => (sel ? world.nodes.get(sel.uid) : null);
   const stickerData = () => {
@@ -228,6 +279,7 @@ export function createSceneEditor(stage, { el, onChange }) {
   };
 
   function commit() {
+    world.settle();
     const snap = JSON.stringify(data);
     if (history[hIndex] === snap) return;
     history = history.slice(0, hIndex + 1);
@@ -364,10 +416,117 @@ export function createSceneEditor(stage, { el, onChange }) {
     commit();
   }
 
+  /* --- 拿與放 --- */
+
+  const canHold = (o) => !!getAsset(o.assetId).grip;
+
+  function holdable(n) {
+    const held = n.data.held || {};
+    return !!(held.l || held.r) || data.objects.some((o) => o.uid !== n.data.uid && canHold(o));
+  }
+
+  function take(id) {
+    const n = node();
+    const o = data.objects.find((x) => x.uid === id);
+    if (!n || !o || !canHold(o)) return;
+    const held = n.data.held || (n.data.held = {});
+    const k = !held.r ? 'r' : !held.l ? 'l' : null;
+    if (!k) return;
+    data.objects = data.objects.filter((x) => x !== o);
+    held[k] = { assetId: o.assetId, pose: o.pose, scale: o.scale, rotY: o.rotY, stickers: o.stickers };
+    world.load(stage, data);
+    renderTools();
+    commit();
+  }
+
+  function putDown(k) {
+    const n = node();
+    const h = n && n.data.held && n.data.held[k];
+    if (!h) return;
+    delete n.data.held[k];
+    const side = k === 'r' ? 1 : -1;
+    const reach = getAsset(n.data.assetId).size * BASE * n.data.scale * 0.35 + 0.4;
+    data.objects.push({
+      uid: uid(), assetId: h.assetId, pose: h.pose || null, scale: h.scale || 1, rotY: h.rotY ?? 0.4, stickers: h.stickers || [],
+      x: clamp(n.data.x + side * reach * Math.cos(n.data.rotY), -stage.viewW / 2, stage.viewW / 2),
+      z: clamp(n.data.z - side * reach * Math.sin(n.data.rotY) + 0.3, -7.5, 8.5),
+    });
+    world.load(stage, data);
+    renderTools();
+    commit();
+  }
+
+  /* --- 四肢 --- */
+
+  // 把手放在每段肢體的末端：拖手肘轉上臂、拖手轉前臂，腿同理
+  const LIMBS = [
+    { key: 'lSh', end: (u) => u.joints.lEl, name: '右手肘' }, { key: 'lEl', end: (u) => u.hands.l, name: '右手' },
+    { key: 'rSh', end: (u) => u.joints.rEl, name: '左手肘' }, { key: 'rEl', end: (u) => u.hands.r, name: '左手' },
+    { key: 'lHip', end: (u) => u.joints.lKnee, name: '右膝' }, { key: 'lKnee', end: (u) => u.feet.l, name: '右腳' },
+    { key: 'rHip', end: (u) => u.joints.rKnee, name: '左膝' }, { key: 'rKnee', end: (u) => u.feet.r, name: '左腳' },
+  ];
+  const DOWN = new THREE.Vector3(0, -1, 0);
+  const _a = new THREE.Vector3();
+  const _b = new THREE.Vector3();
+  const _q = new THREE.Quaternion();
+  const facing = new THREE.Plane();
+
+  /** 讓某段肢體指向世界座標的方向 */
+  function aimLimb(n, key, worldDir) {
+    const j = n.model.userData.joints[key];
+    j.parent.getWorldQuaternion(_q).invert();
+    const local = worldDir.clone().applyQuaternion(_q).normalize();
+    j.quaternion.setFromUnitVectors(DOWN, local);
+    (n.data.joints || (n.data.joints = {}))[key] = local.toArray().map((v) => Math.round(v * 1000) / 1000);
+  }
+
+  function limbDrag(ev) {
+    const b = ev.target.closest('.joint');
+    const n = node();
+    if (!b || !n) return;
+    ev.preventDefault();
+    const key = b.dataset.joint;
+    b.setPointerCapture(ev.pointerId);
+    const move = (e) => {
+      // 游標投影到「通過關節、面向鏡頭」的平面
+      n.model.userData.joints[key].getWorldPosition(_a);
+      facing.setFromNormalAndCoplanarPoint(stage.camera.getWorldDirection(_b), _a);
+      stage.raycaster.setFromCamera(stage.ndc(e), stage.camera);
+      if (!stage.raycaster.ray.intersectPlane(facing, _b)) return;
+      if (_b.sub(_a).lengthSq() < 1e-6) return;
+      aimLimb(n, key, _b);
+    };
+    const up = () => {
+      b.removeEventListener('pointermove', move);
+      b.removeEventListener('pointerup', up);
+      b.removeEventListener('pointercancel', up);
+      commit();
+    };
+    b.addEventListener('pointermove', move);
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+  }
+
+  function limbKey(ev) {
+    const b = ev.target.closest('.joint');
+    const n = node();
+    const turn = { ArrowLeft: -0.12, ArrowDown: -0.12, ArrowRight: 0.12, ArrowUp: 0.12 }[ev.key];
+    if (!b || !n) return;
+    ev.stopPropagation(); // 把手有焦點時，方向鍵不移動整個人
+    if (!turn) return;
+    ev.preventDefault();
+    const key = b.dataset.joint;
+    const dir = DOWN.clone().applyQuaternion(n.model.userData.joints[key].getWorldQuaternion(_q));
+    dir.applyAxisAngle(stage.camera.getWorldDirection(_b), turn);
+    aimLimb(n, key, dir);
+    commit();
+  }
+
   function setPose(p) {
     const n = node();
     if (!n) return;
     n.data.pose = p;
+    delete n.data.joints;
     world.setModel(n);
     world.refresh(n);
     renderTools();
@@ -397,8 +556,9 @@ export function createSceneEditor(stage, { el, onChange }) {
       const sc = stage.toScreen(c.x, c.y, c.z);
       action = { type: 'sticker', moved: false, ox: ev.clientX - sc.x, oy: ev.clientY - sc.y };
     } else {
-      const g = groundPoint(ev);
-      action = { type: 'move', dx: g ? n.data.x - g.x : 0, dz: g ? n.data.z - g.z : 0, moved: false };
+      // 記下指標與物件底部的距離，拖曳時底部跟著指標走
+      const base = stage.toScreen(n.data.x, n.data.y || 0, n.data.z);
+      action = { type: 'move', ox: ev.clientX - base.x, oy: ev.clientY - base.y, moved: false };
     }
     stage.canvas.style.cursor = 'grabbing';
   }
@@ -420,10 +580,21 @@ export function createSceneEditor(stage, { el, onChange }) {
     }
     action.moved = true;
     if (action.type === 'move') {
-      const g = groundPoint(ev);
+      // 指到別的物件朝上的面（桌面、椅面、箱頂）就放上去，否則放在地上
+      stage.raycaster.setFromCamera(stage.ndc({ clientX: ev.clientX - action.ox, clientY: ev.clientY - action.oy }), stage.camera);
+      const hit = stage.raycaster.intersectObjects(world.supports(n.data), true)[0];
+      let g = null;
+      if (hit && hit.face) {
+        // 指到側面（桌腳、桌緣）時停在那個面的前方，不會穿到物件後面去
+        g = hit.point;
+        if (_up.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y <= 0.5) g.addScaledVector(_up.setY(0), 0.05);
+      } else {
+        g = stage.raycaster.ray.intersectPlane(plane, _p);
+      }
       if (!g) return;
-      n.data.x = clamp(g.x + action.dx, -stage.viewW / 2 - 1, stage.viewW / 2 + 1);
-      n.data.z = clamp(g.z + action.dz, -7.5, 8.5);
+      n.data.x = clamp(g.x, -stage.viewW / 2 - 1, stage.viewW / 2 + 1);
+      n.data.z = clamp(g.z, -7.5, 8.5);
+      n.data.y = world.restY(n.data);
       world.refresh(n);
     } else if (action.type === 'sticker') {
       const st = stickerData();
@@ -543,7 +714,7 @@ export function createSceneEditor(stage, { el, onChange }) {
 
   function renderTools() {
     const n = node();
-    if (!n) { gizmo.hidden = true; tools.hidden = true; return; }
+    if (!n) { gizmo.hidden = true; tools.hidden = true; jointsEl.hidden = true; return; }
     gizmo.hidden = false;
     tools.hidden = false;
     const a = getAsset(n.data.assetId);
@@ -554,24 +725,36 @@ export function createSceneEditor(stage, { el, onChange }) {
         const on = (n.data.pose || defaultPose(a)) === p.id;
         return `<button type="button" class="pose${on ? ' on' : ''}" aria-pressed="${on}" data-pose="${p.id}"><img src="${thumb(a.id, p.id)}" alt=""><span>${p.name}</span></button>`;
       }).join('');
+    } else if (sub === 'hold' && a.hands) {
+      const held = n.data.held || {};
+      const full = held.l && held.r;
+      const item = (id, attr, on) => `<button type="button" class="pose${on ? ' on' : ''}" aria-pressed="${on}" ${attr}${!on && full ? ' disabled' : ''}><img src="${thumb(id)}" alt=""><span>${esc(getAsset(id).name)}</span></button>`;
+      row = ['r', 'l'].filter((k) => held[k]).map((k) => item(held[k].assetId, `data-drop="${k}"`, true)).join('')
+        + data.objects.filter((o) => o.uid !== n.data.uid && canHold(o)).map((o) => item(o.assetId, `data-take="${o.uid}"`, false)).join('');
     } else if (sub === 'sticker') {
       row = STICKERS.map((s) => `<button type="button" class="sticker" aria-label="${s.name}" title="${s.name}" data-sticker="${s.id}">${STICKER_ICON[s.id]}</button>`).join('');
     }
     tools.innerHTML = `
       <div class="tool-row">
         ${!isSticker && a.poses ? `<button type="button" class="icon-btn${sub === 'pose' ? ' on' : ''}" aria-label="姿勢" title="姿勢" aria-expanded="${sub === 'pose'}" data-tool="pose">${ICON.pose}</button>` : ''}
+        ${!isSticker && a.hands ? `<button type="button" class="icon-btn${sub === 'hold' ? ' on' : ''}" aria-label="拿" title="拿" aria-expanded="${sub === 'hold'}" data-tool="hold"${holdable(n) ? '' : ' disabled'}>${ICON.hold}</button>` : ''}
         <button type="button" class="icon-btn${sub === 'sticker' ? ' on' : ''}" aria-label="貼紙" title="貼紙" aria-expanded="${sub === 'sticker'}" data-tool="sticker">${ICON.sticker}</button>
         ${!isSticker ? `<button type="button" class="icon-btn" aria-label="複製" title="複製" data-tool="copy">${ICON.copy}</button>` : ''}
         <button type="button" class="icon-btn" aria-label="刪除" title="刪除" data-tool="delete">${ICON.trash}</button>
       </div>
       ${row ? `<div class="tool-row sub">${row}</div>` : ''}`;
+    const limbs = !isSticker && sub === 'pose' && !!a.hands;
+    jointsEl.hidden = !limbs;
+    jointsEl.innerHTML = limbs ? LIMBS.map((l) => `<button type="button" class="joint" data-joint="${l.key}" aria-label="${l.name}" title="${l.name}"></button>`).join('') : '';
   }
 
   function onToolsClick(ev) {
     const b = ev.target.closest('button');
     if (!b) return;
     const d = b.dataset;
-    if (d.tool === 'pose' || d.tool === 'sticker') { sub = sub === d.tool ? null : d.tool; renderTools(); return; }
+    if (d.take) { take(d.take); return; }
+    if (d.drop) { putDown(d.drop); return; }
+    if (d.tool === 'pose' || d.tool === 'sticker' || d.tool === 'hold') { sub = sub === d.tool ? null : d.tool; renderTools(); return; }
     if (d.tool === 'copy') duplicate();
     if (d.tool === 'delete') removeSelected();
     if (d.pose) setPose(d.pose);
@@ -681,6 +864,7 @@ export function createSceneEditor(stage, { el, onChange }) {
         <button type="button" class="handle rot" aria-label="旋轉" title="旋轉">${ICON.rotate}</button>
         <button type="button" class="handle size" aria-label="放大縮小" title="放大縮小"></button>
       </div>
+      <div class="joints" hidden></div>
       <div class="tools" hidden></div>
       <div class="scene-bar"></div>`;
     gizmo = el.querySelector('.gizmo');
@@ -688,6 +872,9 @@ export function createSceneEditor(stage, { el, onChange }) {
     bar = el.querySelector('.scene-bar');
     gizmo.querySelector('.rot').addEventListener('pointerdown', (e) => handleDrag('rot', e));
     gizmo.querySelector('.size').addEventListener('pointerdown', (e) => handleDrag('scale', e));
+    jointsEl = el.querySelector('.joints');
+    jointsEl.addEventListener('pointerdown', limbDrag);
+    jointsEl.addEventListener('keydown', limbKey);
     tools.addEventListener('click', onToolsClick);
     bar.addEventListener('click', onBarClick);
     bar.addEventListener('pointerdown', onBarDown);
@@ -713,9 +900,23 @@ export function createSceneEditor(stage, { el, onChange }) {
       gizmo.style.width = `${x1 - x0}px`;
       gizmo.style.height = `${y1 - y0}px`;
       const tw = tools.offsetWidth;
-      const tx = clamp((x0 + x1) / 2 - tw / 2, 8, stage.W - tw - 8);
-      const ty = Math.min(y1 + 20, stage.H - bar.offsetHeight - 68 - tools.offsetHeight);
+      const floor = stage.H - bar.offsetHeight - 68 - tools.offsetHeight;
+      let tx = clamp((x0 + x1) / 2 - tw / 2, 8, stage.W - tw - 8);
+      let ty = Math.min(y1 + 20, floor);
+      if (!jointsEl.hidden) {
+        // 擺四肢時工具列移到旁邊，腳上的把手才不會被蓋住
+        tx = x1 + 28 + tw <= stage.W - 8 ? x1 + 28 : Math.max(8, x0 - 28 - tw);
+        ty = clamp((y0 + y1) / 2 - tools.offsetHeight / 2, top, floor);
+      }
       tools.style.transform = `translate(${tx}px, ${ty}px)`;
+      if (!jointsEl.hidden) {
+        const u = node().model.userData;
+        LIMBS.forEach((l, i) => {
+          const p = l.end(u).getWorldPosition(_a);
+          const s = stage.toScreen(p.x, p.y, p.z);
+          jointsEl.children[i].style.transform = `translate(${s.x}px, ${s.y}px)`;
+        });
+      }
     },
     resize() {},
     undo: () => restore(hIndex - 1),

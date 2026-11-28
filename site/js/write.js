@@ -1,19 +1,27 @@
 import { getAsset } from './models/index.js';
 import { store, uid, esc } from './store.js';
 import { captureScene, newScene } from './scene.js';
-import { ICON } from './icons.js';
 
 export function createWrite(stage, { el, go }) {
   let asset = null;
   let project = null;
   let image = '';
-  let adding = null;
   let lastField = null;
+  let full = false;
+
+  /** 場景裡出現的素材：主角排最前面，手上拿的也算 */
+  function sceneIds() {
+    const ids = [asset.id];
+    project.scene.objects.forEach((o) => {
+      ids.push(o.assetId);
+      Object.values(o.held || {}).forEach((h) => h && ids.push(h.assetId));
+    });
+    return [...new Set(ids)].filter((id) => getAsset(id));
+  }
 
   function chips() {
-    const ids = new Set([asset.id, ...project.scene.objects.map((o) => o.assetId)]);
     const out = [];
-    ids.forEach((id) => {
+    sceneIds().forEach((id) => {
       (store.data.notes[id] || []).forEach((n) => {
         out.push(n.text);
         n.links.forEach((l) => out.push('像' + l.like));
@@ -22,34 +30,21 @@ export function createWrite(stage, { el, go }) {
     return [...new Set(out)];
   }
 
-  function row(key, name) {
-    const words = project[key];
-    return `
-      <div class="word-row">
-        <span class="word-name">${esc(name)}</span>
-        ${words.map((w, i) => `<button type="button" class="chip" data-word="${esc(w)}">${esc(w)}</button><button type="button" class="chip-x" aria-label="${esc('刪除 ' + w)}" data-del="${key}:${i}">${ICON.close}</button>`).join('')}
-        ${adding === key
-          ? `<form class="word-form" data-key="${key}"><input name="w" aria-label="${esc(name)}" autocomplete="off" maxlength="12"><button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button></form>`
-          : `<button type="button" class="icon-btn" aria-label="${esc('加入 ' + name)}" title="加入" data-adding="${key}">${ICON.plus}</button>`}
-      </div>`;
-  }
-
   function render() {
-    const link = store.pickedLink(asset.id);
     const list = chips();
     el.innerHTML = `
       <div class="write">
         <div class="write-left">
           <a class="shot" href="#/a/${asset.id}/scene" aria-label="想像"><img src="${image}" alt="${esc(project.title || asset.name)}"></a>
+          <div class="chips" aria-label="物件">${sceneIds().map((id) => `<button type="button" class="chip name" data-insert="${esc(getAsset(id).name)}">${esc(getAsset(id).name)}</button>`).join('')}</div>
           ${list.length ? `<div class="chips" aria-label="紀錄">${list.map((t) => `<button type="button" class="chip" data-insert="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
         </div>
         <div class="write-right">
-          ${row('wordsA', asset.name)}
-          ${row('wordsB', link ? link.like : '畫面')}
           <input class="title-input" name="title" placeholder="標題" aria-label="標題" value="${esc(project.title)}" maxlength="24" autocomplete="off">
           <textarea class="text-input" name="text" placeholder="寫下這個畫面…" aria-label="描寫">${esc(project.text)}</textarea>
           <div class="write-foot">
             <span class="count">${[...project.text.replace(/\s/g, '')].length} 字</span>
+            ${full ? '<span class="full" role="alert">儲存空間已滿</span><a class="btn" href="#/works">作品</a>' : ''}
             <button type="button" class="btn solid" data-done="1"${project.title.trim() && project.text.trim() ? '' : ' disabled'}>完成</button>
           </div>
         </div>
@@ -82,35 +77,10 @@ export function createWrite(stage, { el, go }) {
     if (ev.target.name === 'title' || ev.target.name === 'text') lastField = ev.target.name;
   }
 
-  function onSubmit(ev) {
-    ev.preventDefault();
-    const f = ev.target;
-    const w = f.w.value.trim();
-    const key = f.dataset.key;
-    if (w) { project[key].push(w); store.save(); }
-    adding = w ? key : null;
-    render();
-    const again = el.querySelector('.word-form input');
-    if (again) again.focus();
-  }
-
-  function onKey(ev) {
-    if (ev.key === 'Escape' && adding) { adding = null; render(); }
-  }
-
   function onClick(ev) {
     const b = ev.target.closest('button');
     if (!b) return;
     const d = b.dataset;
-    if (d.adding) { adding = d.adding; render(); el.querySelector('.word-form input').focus(); return; }
-    if (d.del) {
-      const [key, i] = d.del.split(':');
-      project[key].splice(Number(i), 1);
-      store.save();
-      render();
-      return;
-    }
-    if (d.word) { insert(el.querySelector('.title-input'), d.word); return; }
     if (d.insert) {
       const field = el.querySelector(lastField === 'title' ? '.title-input' : '.text-input');
       insert(field, d.insert);
@@ -122,6 +92,7 @@ export function createWrite(stage, { el, go }) {
   function finish() {
     const works = store.data.works;
     let work = works.find((w) => w.id === project.workId);
+    const created = !work;
     if (!work) {
       work = { id: uid(), assetId: asset.id, createdAt: Date.now() };
       works.unshift(work);
@@ -134,7 +105,13 @@ export function createWrite(stage, { el, go }) {
       thumb: image,
       updatedAt: Date.now(),
     });
-    store.save();
+    if (!store.save()) {
+      // 存不進去就留在這一頁，剛建立的那筆收回
+      if (created) { works.shift(); project.workId = null; }
+      full = true;
+      render();
+      return;
+    }
     go(`#/works/${work.id}`);
   }
 
@@ -143,22 +120,18 @@ export function createWrite(stage, { el, go }) {
       asset = a;
       project = store.project(a.id);
       if (!project.scene) project.scene = newScene(a.id, project.pose);
-      image = captureScene(stage, project.scene);
-      adding = null;
+      image = captureScene(stage, project.scene, 960);
+      full = false;
       lastField = 'text';
       render();
       el.addEventListener('input', onInput);
       el.addEventListener('focusin', onFocus);
-      el.addEventListener('submit', onSubmit);
       el.addEventListener('click', onClick);
-      el.addEventListener('keydown', onKey);
     },
     leave() {
       el.removeEventListener('input', onInput);
       el.removeEventListener('focusin', onFocus);
-      el.removeEventListener('submit', onSubmit);
       el.removeEventListener('click', onClick);
-      el.removeEventListener('keydown', onKey);
       el.innerHTML = '';
     },
   };

@@ -17,45 +17,53 @@ export const CATEGORIES = [
   { id: 'outdoor', name: '戶外' },
 ];
 
-/** size：放進場景時的自然大小（最長邊，世界單位） */
+const UP = Math.PI / 2;
+
+/**
+ * size：放進場景時的自然大小（最長邊，世界單位）
+ * grip：可以被人拿著。at 是握點（素材 build 的原始座標），rot 是放進手裡的旋轉；
+ *       預設把素材的 +y 對到手背方向，前臂平舉時物件就是直立的。
+ *       sided 表示物件有左右方向，換到另一隻手時要鏡射
+ * hands：有手，可以拿東西、可以擺四肢
+ */
 export const ASSETS = [
-  { id: 'broccoli', name: '花椰菜', cat: 'food', size: 0.8, build: broccoli },
+  { id: 'broccoli', name: '花椰菜', cat: 'food', size: 0.8, build: broccoli, grip: { at: [0, 0.2, 0] } },
   { id: 'cat', name: '貓', cat: 'animal', size: 1.0, build: cat, poses: [{ id: 'walk', name: '走' }, { id: 'sit', name: '坐' }, { id: 'loaf', name: '縮' }] },
-  { id: 'pencil', name: '鉛筆', cat: 'stationery', size: 0.8, build: pencil },
+  { id: 'pencil', name: '鉛筆', cat: 'stationery', size: 0.8, build: pencil, grip: { at: [-0.235, -0.186, 0], rot: [UP, 0, 0.9] } },
   { id: 'cardboard', name: '紙箱', cat: 'daily', size: 1.0, build: cardboard },
   { id: 'chair', name: '椅子', cat: 'furniture', size: 1.6, build: chair },
-  { id: 'person', name: '人', cat: 'people', size: 2.0, build: person, poses: [{ id: 'stand', name: '站' }, { id: 'walk', name: '走' }, { id: 'sit', name: '坐' }, { id: 'hold', name: '拿' }, { id: 'swing', name: '揮刀' }] },
-  { id: 'toast', name: '吐司', cat: 'food', size: 0.5, build: toast },
-  { id: 'cup', name: '杯子', cat: 'daily', size: 0.45, build: cup },
+  { id: 'person', name: '人', cat: 'people', size: 2.0, build: person, poses: [{ id: 'stand', name: '站' }, { id: 'walk', name: '走' }, { id: 'sit', name: '坐' }, { id: 'hold', name: '拿' }], hands: true },
+  { id: 'toast', name: '吐司', cat: 'food', size: 0.5, build: toast, grip: { at: [0, 0.1, 0] } },
+  { id: 'cup', name: '杯子', cat: 'daily', size: 0.45, build: cup, grip: { at: [0.4, 0.32, 0], sided: true } },
   { id: 'fish', name: '魚', cat: 'animal', size: 0.6, build: fish },
-  { id: 'scissors', name: '剪刀', cat: 'stationery', size: 0.7, build: scissors },
+  { id: 'scissors', name: '剪刀', cat: 'stationery', size: 0.7, build: scissors, grip: { at: [0, 0.33, 0] } },
   { id: 'sofa', name: '沙發', cat: 'furniture', size: 2.0, build: sofa },
-  { id: 'onigiri', name: '飯糰', cat: 'food', size: 0.5, build: onigiri },
-  { id: 'knife', name: '刀', cat: 'daily', size: 0.7, build: knife },
+  { id: 'onigiri', name: '飯糰', cat: 'food', size: 0.5, build: onigiri, grip: { at: [0, 0.1, 0] } },
+  { id: 'knife', name: '刀', cat: 'daily', size: 0.7, build: knife, grip: { at: [0, 0, 0], rot: [UP, 0, 0.5] } },
   { id: 'dog', name: '狗', cat: 'animal', size: 1.2, build: dog, poses: [{ id: 'walk', name: '走' }, { id: 'sit', name: '坐' }] },
-  { id: 'baguette', name: '長條麵包', cat: 'food', size: 1.0, build: baguette },
-  { id: 'eraser', name: '橡皮擦', cat: 'stationery', size: 0.35, build: eraser },
+  { id: 'baguette', name: '長條麵包', cat: 'food', size: 1.0, build: baguette, grip: { at: [-0.7, 0.2, 0], rot: [UP, 0, UP] } },
+  { id: 'eraser', name: '橡皮擦', cat: 'stationery', size: 0.35, build: eraser, grip: {} },
   { id: 'lamp', name: '檯燈', cat: 'furniture', size: 1.3, build: lamp },
-  { id: 'kid', name: '小孩', cat: 'people', size: 1.4, build: kid, poses: [{ id: 'stand', name: '站' }, { id: 'run', name: '跑' }] },
-  { id: 'sponge', name: '海綿', cat: 'daily', size: 0.45, build: sponge },
-  { id: 'apple', name: '蘋果', cat: 'food', size: 0.45, build: apple },
+  { id: 'kid', name: '小孩', cat: 'people', size: 1.4, build: kid, poses: [{ id: 'stand', name: '站' }, { id: 'run', name: '跑' }], hands: true },
+  { id: 'sponge', name: '海綿', cat: 'daily', size: 0.45, build: sponge, grip: {} },
+  { id: 'apple', name: '蘋果', cat: 'food', size: 0.45, build: apple, grip: { at: [0, 0.1, 0] } },
   { id: 'bird', name: '鳥', cat: 'animal', size: 0.5, build: bird },
-  { id: 'book', name: '書', cat: 'stationery', size: 0.55, build: book },
+  { id: 'book', name: '書', cat: 'stationery', size: 0.55, build: book, grip: { at: [0, 0.15, 0] } },
   { id: 'tree', name: '大樹', cat: 'outdoor', size: 3.0, build: tree },
-  { id: 'ruler', name: '尺', cat: 'stationery', size: 0.9, build: ruler },
-  { id: 'donut', name: '甜甜圈', cat: 'food', size: 0.45, build: donut },
+  { id: 'ruler', name: '尺', cat: 'stationery', size: 0.9, build: ruler, grip: { at: [-0.8, 0, 0], rot: [UP - 1, 0, 0], sided: true } },
+  { id: 'donut', name: '甜甜圈', cat: 'food', size: 0.45, build: donut, grip: {} },
   { id: 'table', name: '桌子', cat: 'furniture', size: 1.8, build: table },
-  { id: 'toothbrush', name: '牙刷', cat: 'daily', size: 0.7, build: toothbrush },
-  { id: 'banana', name: '香蕉', cat: 'food', size: 0.6, build: banana },
-  { id: 'clip', name: '迴紋針', cat: 'stationery', size: 0.3, build: clip },
-  { id: 'cottoncandy', name: '棉花糖', cat: 'food', size: 0.9, build: cottonCandy },
+  { id: 'toothbrush', name: '牙刷', cat: 'daily', size: 0.7, build: toothbrush, grip: { at: [-0.209, -0.341, 0], rot: [UP, 0, 0.55] } },
+  { id: 'banana', name: '香蕉', cat: 'food', size: 0.6, build: banana, grip: { at: [0, 0.2, 0] } },
+  { id: 'clip', name: '迴紋針', cat: 'stationery', size: 0.3, build: clip, grip: { at: [0, 0.2, 0] } },
+  { id: 'cottoncandy', name: '棉花糖', cat: 'food', size: 0.9, build: cottonCandy, grip: { at: [0, 0.15, 0] } },
   { id: 'bicycle', name: '腳踏車', cat: 'outdoor', size: 1.7, build: bicycle },
-  { id: 'phone', name: '手機', cat: 'daily', size: 0.32, build: phone },
-  { id: 'bokchoy', name: '青菜', cat: 'food', size: 0.6, build: bokChoy },
+  { id: 'phone', name: '手機', cat: 'daily', size: 0.32, build: phone, grip: { at: [0, 0.25, 0], rot: [UP + 0.14, 0, 0] } },
+  { id: 'bokchoy', name: '青菜', cat: 'food', size: 0.6, build: bokChoy, grip: { at: [0, 0.12, 0] } },
   { id: 'school', name: '學校', cat: 'outdoor', size: 3.6, build: school },
-  { id: 'crown', name: '王冠', cat: 'daily', size: 0.5, build: crown },
-  { id: 'bowl', name: '鐵碗', cat: 'daily', size: 0.5, build: bowl },
-  { id: 'laptop', name: '電腦', cat: 'daily', size: 0.7, build: laptop },
+  { id: 'crown', name: '王冠', cat: 'daily', size: 0.5, build: crown, grip: {} },
+  { id: 'bowl', name: '鐵碗', cat: 'daily', size: 0.5, build: bowl, grip: {} },
+  { id: 'laptop', name: '電腦', cat: 'daily', size: 0.7, build: laptop, grip: {} },
   { id: 'factory', name: '工廠', cat: 'outdoor', size: 3.2, build: factory },
 ];
 
@@ -70,12 +78,13 @@ const _center = new THREE.Vector3();
 
 /**
  * 回傳正規化後的模型：底部在 y=0、x/z 置中、最長邊約為 1。
- * userData: { assetId, pose, h, r }
+ * opts.joints：四肢的自訂方向；opts.held：{ l, r } 手上拿的物件資料
+ * userData: { assetId, pose, h, r, joints?, hands?, feet?, held? }
  */
-export function buildAsset(id, pose) {
+export function buildAsset(id, pose, opts = {}) {
   const asset = byId.get(id);
-  const p = pose || defaultPose(asset);
-  const model = asset.build(p);
+  const p = asset.poses && asset.poses.some((x) => x.id === pose) ? pose : defaultPose(asset);
+  const model = asset.build(p, opts);
   model.updateMatrixWorld(true);
   _box.setFromObject(model);
   _box.getSize(_size);
@@ -86,6 +95,32 @@ export function buildAsset(id, pose) {
   model.position.set(-_center.x * s, -_box.min.y * s, -_center.z * s);
   const g = new THREE.Group();
   g.add(model);
-  g.userData = { assetId: id, pose: p, h: _size.y * s, r: (Math.max(_size.x, _size.z) * s) / 2 };
+  const { joints, hands, feet } = model.userData;
+  g.userData = { assetId: id, pose: p, h: _size.y * s, r: (Math.max(_size.x, _size.z) * s) / 2, joints, hands, feet, held: {} };
+  if (hands && opts.held) {
+    ['l', 'r'].forEach((k) => {
+      const h = opts.held[k];
+      const ha = h && byId.get(h.assetId);
+      if (!ha || !ha.grip) return;
+      const item = buildAsset(ha.id, h.pose);
+      // 握點從原始座標換到正規化後的座標，再把它對到手心
+      const inner = item.children[0];
+      const at = ha.grip.at || [0, 0, 0];
+      const k2 = inner.scale.x;
+      const pivot = new THREE.Group();
+      pivot.position.set(-(at[0] * k2 + inner.position.x), -(at[1] * k2 + inner.position.y), -(at[2] * k2 + inner.position.z));
+      pivot.add(item);
+      // 有左右方向的物件（杯子的把手、尺）換手時轉半圈，杯身才會在身體這一側
+      const spin = new THREE.Group();
+      if (ha.grip.sided && k === 'l') spin.rotation.y = Math.PI;
+      spin.add(pivot);
+      const holder = new THREE.Group();
+      holder.rotation.set(...(ha.grip.rot || [UP, 0, 0]));
+      holder.scale.setScalar((ha.size * (h.scale || 1)) / asset.size / s);
+      holder.add(spin);
+      hands[k].add(holder);
+      g.userData.held[k] = item;
+    });
+  }
   return g;
 }

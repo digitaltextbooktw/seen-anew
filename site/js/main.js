@@ -86,8 +86,8 @@ function renderChrome(mode, asset, step, workId) {
   dom.undo.hidden = dom.redo.hidden = mode !== 'scene';
   if (mode === 'scene') syncUndo();
 
-  dom.worksLink.hidden = !count || mode === 'works';
-  dom.worksLink.innerHTML = `作品 <span class="num">${count}</span>`;
+  dom.worksLink.hidden = mode === 'works';
+  dom.worksLink.innerHTML = count ? `作品 <span class="num">${count}</span>` : '作品';
 
   dom.steps.hidden = !inAsset;
   if (inAsset) {

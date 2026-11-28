@@ -63,6 +63,7 @@ export function createWorks({ el, go }) {
           <li><a class="work" href="#/works/${w.id}">
             <img src="${w.thumb}" alt="">
             <h2>${esc(w.title)}</h2>
+            <p>${esc(w.text)}</p>
           </a></li>`).join('')}
       </ul>`;
   }
