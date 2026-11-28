@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ASSETS, buildAsset } from './models/index.js';
+import { ringPose } from './observe.js';
 
 const ITEM = 1.55;      // 素材顯示大小（世界單位）
 const SPACING = 3.3;    // 同一航道的間距
@@ -143,13 +144,12 @@ export function createLibrary(stage, { label, onPick }) {
   function pick(it) {
     hovered = null;
     label.classList.remove('on');
-    const narrow = stage.W < 760;
+    const to = ringPose(stage);
     picking = {
       it, t: 0,
       fromX: it.x, fromY: it.y,
-      toX: narrow ? 0 : -stage.viewW * 0.2,
-      toY: narrow ? 2.6 : 0.1,
-      toS: narrow ? 2.3 : 4.0,
+      fromS: ITEM * (1 + it.hover * 0.15),
+      toX: to.x, toY: to.y, toS: to.size,
     };
     items.forEach((o) => { if (o !== it) o.kTarget = 0; });
   }
@@ -182,10 +182,13 @@ export function createLibrary(stage, { label, onPick }) {
         const e = ease(Math.min(picking.t / 0.55, 1));
         it.x = lerp(picking.fromX, picking.toX, e);
         it.y = lerp(picking.fromY, picking.toY, e);
-        const s = lerp(ITEM, picking.toS, e);
+        const s = lerp(picking.fromS, picking.toS, e);
         it.holder.position.set(it.x, it.y, 5);
         it.holder.scale.setScalar(s);
-        it.shadow.scale.set(0.42, 0.06, 1);
+        it.tilt.position.y = lerp(it.tilt.position.y, 0, e);
+        it.shadow.position.set(0, lerp(-0.78, -0.72, e), -3 / s);
+        it.shadow.scale.set(lerp(it.shadow.scale.x, 0.42, e), lerp(it.shadow.scale.y, 0.06, e), 1);
+        if (!still) it.spin.rotation.y += dt * 0.25;
         continue;
       }
 
@@ -206,7 +209,7 @@ export function createLibrary(stage, { label, onPick }) {
 
     if (picking) {
       picking.t += dt;
-      if (picking.t > 0.62) {
+      if (picking.t >= 0.55) {
         const { it } = picking;
         picking = null;
         onPick(it.asset, it.spin.rotation.y);
@@ -234,7 +237,7 @@ export function createLibrary(stage, { label, onPick }) {
       picking = null;
       hovered = null;
       velocity = 0;
-      items.forEach((it) => { it.k = 0; it.hover = 0; });
+      items.forEach((it) => { it.k = 0; it.hover = 0; it.shadow.position.set(0, -0.78, -2); });
       layout();
       const c = stage.canvas;
       c.style.cursor = 'grab';

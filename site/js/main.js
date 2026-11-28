@@ -5,7 +5,7 @@ import { createSceneEditor } from './scene.js';
 import { createWrite } from './write.js';
 import { createWorks } from './works.js';
 import { ASSETS, CATEGORIES, getAsset } from './models/index.js';
-import { STEPS } from './data/prompts.js';
+import { STEPS, ANGLES } from './data/prompts.js';
 import { store, esc } from './store.js';
 import { ICON } from './icons.js';
 
@@ -105,11 +105,13 @@ function route() {
   let asset = null;
   let step = null;
   let workId = null;
+  let angle = null;
 
   if (parts[0] === 'a' && getAsset(parts[1])) {
     asset = getAsset(parts[1]);
     step = STEPS.some((s) => s.id === parts[2]) ? parts[2] : 'observe';
     mode = step === 'link' ? 'observe' : step;
+    if (mode === 'observe' && ANGLES.some((a) => a.id === parts[3])) angle = parts[3];
   } else if (parts[0] === 'works') {
     mode = 'works';
     workId = parts[1] || null;
@@ -125,7 +127,7 @@ function route() {
   current = { ctrl, asset };
 
   if (mode === 'library') library.enter();
-  else if (mode === 'observe') { observe.enter(asset, step, pickYaw); pickYaw = undefined; }
+  else if (mode === 'observe') { observe.enter(asset, step, pickYaw, angle); pickYaw = undefined; }
   else if (mode === 'scene') editor.enter(asset);
   else if (mode === 'write') write.enter(asset);
   else works.enter(workId);
