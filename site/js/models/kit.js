@@ -11,7 +11,22 @@ export function mat(color) {
 const mesh = (geo, color) => new THREE.Mesh(geo, mat(color));
 
 export const G = () => new THREE.Group();
-export const box = (w, h, d, c) => mesh(new THREE.BoxGeometry(w, h, d), c);
+/** One bevel cut keeps the silhouette faceted and gives edges a little light. */
+export function box(w, h, d, c, bevel = Math.min(w, h, d) * 0.13) {
+  const b = Math.min(bevel, Math.min(w, h, d) * 0.45);
+  if (!b) return mesh(new THREE.BoxGeometry(w, h, d), c);
+  const x = w / 2 - b, y = h / 2 - b;
+  const shape = new THREE.Shape([
+    new THREE.Vector2(-x, -y), new THREE.Vector2(x, -y),
+    new THREE.Vector2(x, y), new THREE.Vector2(-x, y),
+  ]);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: d - b * 2, steps: 1, bevelEnabled: true,
+    bevelThickness: b, bevelSize: b, bevelSegments: 1,
+  });
+  geo.translate(0, 0, -d / 2 + b);
+  return mesh(geo, c);
+}
 export const cyl = (rt, rb, h, c, seg = 10) => mesh(new THREE.CylinderGeometry(rt, rb, h, seg), c);
 export const ball = (r, c, detail = 1) => mesh(new THREE.IcosahedronGeometry(r, detail), c);
 export const cone = (r, h, c, seg = 10) => mesh(new THREE.ConeGeometry(r, h, seg), c);
@@ -33,7 +48,35 @@ export function extrude(points, depth, c, bevel = 0) {
 }
 
 /** 兩點之間的直桿 */
-export const rod = (a, b, r, c) => tube([a, b], r, c);
+export function rod(a, b, r, c, endRadius = r) {
+  const start = new THREE.Vector3(...a);
+  const end = new THREE.Vector3(...b);
+  const delta = end.clone().sub(start);
+  const m = cyl(endRadius, r, delta.length(), c, 8);
+  m.position.copy(start.add(end).multiplyScalar(0.5));
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
+  return m;
+}
+
+/** Closed faceted form defined by horizontal elliptical rings. */
+export function rings(profile, color, segments = 12) {
+  const positions = [];
+  const ring = ([y, rx, rz], i) => {
+    const a = i / segments * Math.PI * 2;
+    return [Math.cos(a) * rx, y, Math.sin(a) * rz];
+  };
+  for (let j = 0; j < profile.length - 1; j++) {
+    for (let i = 0; i < segments; i++) {
+      const a = ring(profile[j], i), b = ring(profile[j], i + 1);
+      const c = ring(profile[j + 1], i), d = ring(profile[j + 1], i + 1);
+      positions.push(...a, ...c, ...b, ...b, ...c, ...d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return mesh(geo, color);
+}
 
 /** 繞 y 軸旋轉的剖面（[半徑, 高度]），內外兩面都畫 */
 const latheMats = new Map();
