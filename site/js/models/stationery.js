@@ -61,9 +61,35 @@ export function scissors() {
   return g;
 }
 
-export function book() {
+export function book(pose = 'closed') {
   const g = G();
   const cover = '#597c87';
+  if (pose === 'open') {
+    // Two page blocks share a spine; the outer edges turn slightly toward the reader.
+    [-1, 1].forEach(side => {
+      const half = G();
+      add(half,
+        put(box(0.69, 0.94, 0.025, cover), side * 0.345, 0.47, -0.055),
+        put(box(0.63, 0.89, 0.09, '#f3eddc'), side * 0.335, 0.47, 0.005),
+      );
+      [-0.025, 0, 0.025].forEach(z => {
+        half.add(put(box(0.004, 0.85, 0.003, '#d5ccb8'), side * 0.652, 0.47, z));
+      });
+      // Quiet printed lines make the open state readable even in the small thumbnail.
+      [0.7, 0.63, 0.56, 0.49, 0.42, 0.35].forEach((y, i) => {
+        half.add(put(box(i === 5 ? 0.27 : 0.43, 0.012, 0.004, '#b5b3a7'), side * 0.34, y, 0.053));
+      });
+      half.add(put(box(0.28, 0.035, 0.004, '#85938e'), side * 0.34, 0.79, 0.053));
+      half.rotation.y = -side * 0.28;
+      g.add(half);
+    });
+    add(g,
+      put(cyl(0.035, 0.035, 0.94, cover, 8), 0, 0.47, -0.04),
+      put(box(0.018, 0.89, 0.012, '#d0c5ae'), 0, 0.47, 0.012),
+      put(extrude([[-0.022,0], [0.022,0], [0.022,-0.18], [0,-0.15], [-0.022,-0.18]], 0.008, '#b9644f'), 0, 0.15, 0.024),
+    );
+    return g;
+  }
   add(g,
     put(box(0.66, 0.9, 0.14, '#f6f6f1'), 0.02, 0.47, 0),
     put(box(0.7, 0.94, 0.02, cover), 0, 0.47, 0.08),

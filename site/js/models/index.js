@@ -3,6 +3,7 @@ import { broccoli, toast, baguette, onigiri, donut, apple, banana, cottonCandy, 
 import { pencil, eraser, ruler, scissors, clip, book } from './stationery.js';
 import { cardboard, cup, toothbrush, sponge, knife, bowl, crown, phone, laptop } from './daily.js';
 import { tree, factory, school, bicycle } from './outdoor.js';
+import { bus, car, motorcycle } from './vehicles.js';
 import { chair, table, lamp, sofa } from './furniture.js';
 import { cat, dog, fish, bird } from './animals.js';
 import { person, kid } from './people.js';
@@ -48,7 +49,7 @@ export const ASSETS = [
   { id: 'sponge', name: '海綿', cat: 'daily', size: 0.45, build: sponge, grip: {} },
   { id: 'apple', name: '蘋果', cat: 'food', size: 0.45, build: apple, grip: { at: [0, 0.1, 0] } },
   { id: 'bird', name: '鳥', cat: 'animal', size: 0.5, build: bird },
-  { id: 'book', name: '書', cat: 'stationery', size: 0.55, build: book, grip: { at: [0, 0.15, 0] } },
+  { id: 'book', name: '書', cat: 'stationery', size: 0.55, build: book, grip: { at: [0, 0.15, 0] }, poses: [{ id: 'closed', name: '闔上' }, { id: 'open', name: '打開' }] },
   { id: 'tree', name: '大樹', cat: 'outdoor', size: 3.0, build: tree },
   { id: 'ruler', name: '尺', cat: 'stationery', size: 0.9, build: ruler, grip: { at: [-0.8, 0, 0], rot: [UP - 1, 0, 0], sided: true } },
   { id: 'donut', name: '甜甜圈', cat: 'food', size: 0.45, build: donut, grip: {} },
@@ -58,11 +59,14 @@ export const ASSETS = [
   { id: 'clip', name: '迴紋針', cat: 'stationery', size: 0.3, build: clip, grip: { at: [0, 0.2, 0] } },
   { id: 'cottoncandy', name: '棉花糖', cat: 'food', size: 0.9, build: cottonCandy, grip: { at: [0, 0.15, 0] } },
   { id: 'bicycle', name: '腳踏車', cat: 'outdoor', size: 1.7, build: bicycle },
+  { id: 'bus', name: '公車', cat: 'outdoor', size: 4.8, build: bus, previewYaw: -0.65 },
+  { id: 'car', name: '汽車', cat: 'outdoor', size: 3.0, build: car, previewYaw: -0.65 },
+  { id: 'motorcycle', name: '摩托車', cat: 'outdoor', size: 1.6, build: motorcycle, previewYaw: -0.65 },
   { id: 'phone', name: '手機', cat: 'daily', size: 0.32, build: phone, grip: { at: [0, 0.25, 0], rot: [UP + 0.14, 0, 0] } },
   { id: 'bokchoy', name: '青菜', cat: 'food', size: 0.6, build: bokChoy, grip: { at: [0, 0.12, 0] } },
   { id: 'school', name: '學校', cat: 'outdoor', size: 3.6, build: school },
   { id: 'crown', name: '王冠', cat: 'daily', size: 0.5, build: crown, grip: {} },
-  { id: 'bowl', name: '鐵碗', cat: 'daily', size: 0.5, build: bowl, grip: {} },
+  { id: 'bowl', name: '鐵碗', cat: 'daily', size: 0.5, build: bowl, grip: { at: [0, 0.035, 0] } },
   { id: 'laptop', name: '電腦', cat: 'daily', size: 0.7, build: laptop, grip: {} },
   { id: 'factory', name: '工廠', cat: 'outdoor', size: 3.2, build: factory },
 ];
@@ -89,7 +93,13 @@ export function buildAsset(id, pose, opts = {}) {
   _box.setFromObject(model);
   _box.getSize(_size);
   _box.getCenter(_center);
-  if (!norm.has(id)) norm.set(id, 1 / Math.max(_size.x, _size.y, _size.z));
+  if (!norm.has(id)) {
+    // Loading an open book first must not change its scale when it is closed later.
+    const reference = p === defaultPose(asset) ? model : asset.build(defaultPose(asset));
+    const dimensions = new THREE.Box3().setFromObject(reference).getSize(new THREE.Vector3());
+    norm.set(id, 1 / Math.max(dimensions.x, dimensions.y, dimensions.z));
+    if (reference !== model) reference.traverse((o) => o.geometry && o.geometry.dispose());
+  }
   const s = norm.get(id);
   model.scale.setScalar(s);
   model.position.set(-_center.x * s, -_box.min.y * s, -_center.z * s);

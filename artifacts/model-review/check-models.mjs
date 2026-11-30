@@ -18,7 +18,7 @@ for (const asset of ASSETS) {
     if (Math.abs(bounds.min.x + bounds.max.x) > 1e-6 || Math.abs(bounds.min.z + bounds.max.z) > 1e-6) throw Error(`${asset.id}: not centered`);
     // Test the actual thumbnail transform against its existing 1.44-unit viewport.
     const thumbnailBounds = new THREE.Box3();
-    const spin = new THREE.Matrix4().makeRotationY(asset.cat === 'animal' ? -0.65 : 0.6);
+    const spin = new THREE.Matrix4().makeRotationY(asset.previewYaw ?? (asset.cat === 'animal' ? -0.65 : 0.6));
     const tilt = new THREE.Matrix4().makeRotationX(0.3);
     const center = new THREE.Matrix4().makeTranslation(0, -model.userData.h / 2, 0);
     const thumbnailMatrix = tilt.multiply(spin).multiply(center);

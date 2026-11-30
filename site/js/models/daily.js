@@ -58,11 +58,30 @@ export function sponge() {
   return g;
 }
 
+let bowlSteel = null;
+
 export function bowl() {
   const g = G();
+  // Continuous outer wall, rolled band, inner wall and floor keep the bowl hollow.
+  const steel = lathe([
+    [0, 0.035], [0.23, 0.035], [0.25, 0], [0.28, 0],
+    [0.29, 0.055], [0.36, 0.095], [0.43, 0.17], [0.48, 0.27],
+    [0.506, 0.39], [0.512, 0.425],
+    [0.54, 0.435], [0.545, 0.46], [0.545, 0.56], [0.535, 0.58],
+    [0.513, 0.58], [0.505, 0.56], [0.503, 0.44],
+    [0.48, 0.29], [0.425, 0.19], [0.35, 0.125], [0.24, 0.09], [0, 0.09],
+  ], '#c4cbd0', 20);
+  // Separate cached finish so other assets' shared materials stay unchanged.
+  if (!bowlSteel) {
+    bowlSteel = steel.material.clone();
+    bowlSteel.metalness = 0.38;
+    bowlSteel.roughness = 0.34;
+  }
+  steel.material = bowlSteel;
+
   add(g,
-    put(lathe([[0, 0.03], [0.26, 0.03], [0.3, 0], [0.34, 0.04], [0.52, 0.4], [0.47, 0.4], [0.3, 0.09], [0, 0.09]], '#c9ced6', 18), 0, 0, 0),
-    put(torus(0.495, 0.03, '#e3e6ea', 6, 18), 0, 0.4, 0, PI / 2, 0, 0),
+    steel,
+    put(torus(0.524, 0.012, '#e1e5e7', 4, 20), 0, 0.577, 0, PI / 2),
   );
   return g;
 }

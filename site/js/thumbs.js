@@ -31,8 +31,9 @@ export function thumb(id, pose) {
   const tilt = new THREE.Group();
   const spin = new THREE.Group();
   model.position.y = -model.userData.h / 2;
-  // Animals face +x; show their face instead of the back of their head.
-  spin.rotation.y = ASSETS.find((a) => a.id === id)?.cat === 'animal' ? -0.65 : 0.6;
+  // Face-led assets and vehicles get a view of their front as well as their side.
+  const asset = ASSETS.find((a) => a.id === id);
+  spin.rotation.y = asset?.previewYaw ?? (asset?.cat === 'animal' ? -0.65 : 0.6);
   tilt.rotation.x = 0.3;
   spin.add(model);
   tilt.add(spin);
