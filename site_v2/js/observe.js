@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildAsset, defaultPose } from './models/index.js';
-import { ANGLES, SOURCES } from './data/prompts.js';
+import { ANGLES, SOURCES, LINK_HINTS } from './data/prompts.js';
 import { store, uid, esc } from './store.js';
 import { thumb } from './thumbs.js';
 import { ICON } from './icons.js';
@@ -36,6 +36,7 @@ export function createObserve(stage, { el, go }) {
   let step = 'observe';
   let angle = null; // null：環狀
   let source = 'seen';
+  let hint = null; // 聯想提示：{ note, i }，把「像…」換成第 i 句問句
   let model = null;
   let zoom = 1;
   let touched = false;
@@ -110,12 +111,28 @@ export function createObserve(stage, { el, go }) {
     return `
       <nav class="ring" aria-label="角度">
         ${ANGLES.map((a) => {
-          const n = notes.filter((x) => x.angle === a.id).length;
-          const dim = step === 'link' && !n;
+          const own = notes.filter((x) => x.angle === a.id);
+          const dim = step === 'link' && !own.length;
+          // 聯想步驟顯示這個角度的聯想數，看得出聯想集中在哪幾個角度
+          const n = step === 'link' ? own.reduce((sum, x) => sum + x.links.length, 0) : own.length;
           const href = `#/a/${asset.id}/${dim ? 'observe' : step}/${a.id}`;
           return `<a class="node${n ? ' has' : ''}${dim ? ' dim' : ''}" href="${href}">${a.name}${n ? `<span class="num">${n}</span>` : ''}</a>`;
         }).join('')}
       </nav>`;
+  }
+
+  /* ---------- 聯想提示：按了才出現的類別問句 ---------- */
+
+  // 這個角度自己的問句排前面，接著是跨類別的問句
+  const hintList = () => [...(LINK_HINTS[angle] || []), ...LINK_HINTS.common];
+  const likeHint = (noteId) => (hint && hint.note === noteId ? hintList()[hint.i] : '像…');
+
+  function nextHint(noteId) {
+    const same = hint && hint.note === noteId;
+    hint = { note: noteId, i: same ? (hint.i + 1) % hintList().length : 0 };
+    // 只改 placeholder，輸入到一半的字留著
+    el.querySelectorAll('.link-form').forEach((f) => { f.like.placeholder = likeHint(f.dataset.note); });
+    el.querySelector(`.link-form[data-note="${noteId}"]`).like.focus();
   }
 
   /* ---------- 填寫 ---------- */
@@ -146,7 +163,8 @@ export function createObserve(stage, { el, go }) {
             </li>`).join('')}
           <li>
             <form class="link-form" data-form="link" data-note="${n.id}">
-              <label><span>像</span><input name="like" placeholder="像…" aria-label="像什麼" autocomplete="off"></label>
+              <button type="button" class="icon-btn" aria-label="換個方向" title="換個方向" data-hint="${n.id}">${ICON.shuffle}</button>
+              <label><span>像</span><input name="like" placeholder="${esc(likeHint(n.id))}" aria-label="像什麼" autocomplete="off"></label>
               <label><span>因為</span><input name="because" placeholder="因為…" aria-label="哪裡像" autocomplete="off"></label>
               <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
             </form>
@@ -228,6 +246,7 @@ export function createObserve(stage, { el, go }) {
       note.links.push(link);
       const project = store.project(asset.id);
       if (!project.pick) project.pick = link.id;
+      hint = null;
       store.save();
       render();
       const again = el.querySelector(`.link-form[data-note="${note.id}"] input`);
@@ -252,6 +271,7 @@ export function createObserve(stage, { el, go }) {
     const notes = store.notes(asset.id);
     const project = store.project(asset.id);
     if (d.source) { setSource(d.source); return; }
+    if (d.hint) { nextHint(d.hint); return; }
     if (d.pick) { project.pick = d.pick; store.save(); render(); return; }
     if (d.pose) { project.pose = d.pose; store.save(); setModel(); render(); return; }
     if (d.delNote) {
@@ -358,6 +378,7 @@ export function createObserve(stage, { el, go }) {
       const wasRing = same && !angle;
       asset = a;
       step = s;
+      if ((ang || null) !== angle || !same) hint = null;
       angle = ang || null;
       if (!angle && !wasRing) open = stage.reduced ? 1 : 0;
       if (!same) {

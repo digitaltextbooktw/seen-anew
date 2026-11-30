@@ -13,10 +13,17 @@ export const ICON = {
   copy: svg('<rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/>'),
   trash: svg('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>'),
   sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'),
+  shuffle: svg('<path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18.5 4.5L21 7l-2.5 2.5"/><path d="M18.5 14.5L21 17l-2.5 2.5"/>'),
+  eye: svg('<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   rotate: svg('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>', 'width="14" height="14"'),
 };
 
+const eyeIcon = (inner) => `<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><circle cx="11" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/><circle cx="29" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/>${inner}</svg>`;
+
 export const STICKER_ICON = {
+  happy: eyeIcon('<circle cx="11" cy="11" r="3.8" fill="#1a1a1a"/><circle cx="29" cy="11" r="3.8" fill="#1a1a1a"/><path d="M4.5 17.5c3.5-3.4 9.5-3.4 13 0M22.5 17.5c3.5-3.4 9.5-3.4 13 0" fill="none" stroke="#1a1a1a" stroke-width="2.6" stroke-linecap="round"/>'),
+  angry: eyeIcon('<circle cx="12" cy="14" r="3.2" fill="#1a1a1a"/><circle cx="28" cy="14" r="3.2" fill="#1a1a1a"/><path d="M2 3l17 7M38 3l-17 7" fill="none" stroke="#1a1a1a" stroke-width="5"/>'),
+  sad: eyeIcon('<circle cx="10" cy="14" r="3.2" fill="#1a1a1a"/><circle cx="30" cy="14" r="3.2" fill="#1a1a1a"/><path d="M2 10l17-7M38 10l-17-7" fill="none" stroke="#1a1a1a" stroke-width="5"/>'),
   eyes: '<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><circle cx="11" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/><circle cx="29" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/><circle cx="12.5" cy="12" r="3.6" fill="#1a1a1a"/><circle cx="30.5" cy="12" r="3.6" fill="#1a1a1a"/></svg>',
   sleepy: '<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M4 11c3 5 11 5 14 0M22 11c3 5 11 5 14 0" fill="none" stroke="#1a1a1a" stroke-width="2.4" stroke-linecap="round"/></svg>',
   mouth: '<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M8 7h24a12 12 0 0 1-24 0z" fill="#b8323a"/></svg>',

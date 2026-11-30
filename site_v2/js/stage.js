@@ -16,8 +16,12 @@ export function createStage(canvas) {
   dir.position.set(4, 8, 6);
   scene.add(hemi, dir);
 
+  // 從物件的位置看出去時用的透視鏡頭
+  const eye = new THREE.PerspectiveCamera(58, 1, 0.02, 400);
+
   const s = {
-    renderer, scene, camera, hemi, dir, canvas,
+    renderer, scene, camera, eye, hemi, dir, canvas,
+    view: camera, // 目前拿來畫的鏡頭
     viewH: 10, viewW: 10, W: 1, H: 1,
     reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     raycaster: new THREE.Raycaster(),
@@ -34,6 +38,8 @@ export function createStage(canvas) {
     camera.top = s.viewH / 2;
     camera.bottom = -s.viewH / 2;
     camera.updateProjectionMatrix();
+    eye.aspect = s.W / s.H;
+    eye.updateProjectionMatrix();
     if (s.active && s.active.resize) s.active.resize();
   };
 
@@ -71,7 +77,7 @@ export function createStage(canvas) {
     return { x: (_v.x * 0.5 + 0.5) * s.W, y: (-_v.y * 0.5 + 0.5) * s.H };
   };
 
-  s.render = () => renderer.render(scene, camera);
+  s.render = (cam = s.view) => renderer.render(scene, cam);
 
   let last = performance.now();
   function frame(now) {
@@ -79,7 +85,7 @@ export function createStage(canvas) {
     last = now;
     if (s.active) {
       s.active.update(dt, now / 1000);
-      renderer.render(scene, camera);
+      renderer.render(scene, s.view);
     }
     requestAnimationFrame(frame);
   }

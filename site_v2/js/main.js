@@ -36,7 +36,7 @@ const library = createLibrary(stage, {
 const observe = createObserve(stage, { el: $('#ui-observe'), go });
 const editor = createSceneEditor(stage, { el: $('#ui-scene'), onChange: syncUndo });
 const write = createWrite(stage, { el: $('#ui-write'), go });
-const works = createWorks({ el: $('#ui-works'), go });
+const works = createWorks(stage, { el: $('#ui-works'), go });
 const controllers = { library, observe, scene: editor, write, works };
 
 let current = null;

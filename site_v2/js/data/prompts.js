@@ -11,6 +11,29 @@ export const SOURCES = [
   { id: 'recalled', name: '記得' },
 ];
 
+/**
+ * 聯想卡住時換上的問句，按一次換一句。
+ * 各角度的問句排前面：改變尺度、尋找共同關係、轉換身分、連回生活經驗。
+ * common 是跨類別聯想（Creative Comparisons）：指定一個類別，縮小要找的範圍。
+ */
+export const LINK_HINTS = {
+  shape: ['像放得很大以後的什麼…', '像縮得很小以後的什麼…', '像倒過來看的什麼…'],
+  action: ['還有什麼也這樣動…', '像誰正在做什麼…'],
+  texture: ['還有什麼摸起來也這樣…', '像誰身上的哪個地方…'],
+  change: ['還有什麼也會這樣變…', '像哪一種天氣來了以後…'],
+  feeling: ['像我遇過的哪一件事…', '像哪一種心情…'],
+  common: [
+    '像哪一種動物…',
+    '像哪一種植物…',
+    '像哪一種交通工具…',
+    '像哪一種樂器…',
+    '像城市裡的什麼…',
+    '像什麼樣的人…',
+    '像哪一種天氣…',
+    '像家裡的哪一樣東西…',
+  ],
+};
+
 export const STEPS = [
   { id: 'observe', name: '觀察' },
   { id: 'link', name: '聯想' },
@@ -26,10 +49,10 @@ export const BACKGROUNDS = [
   { id: 'night', name: '夜晚', sky: '#20242e', ground: '#343a46' },
 ];
 
+/** 表情只有眼睛：喜、怒、哀、瞇。舊資料裡的嘴巴、眉毛、腮紅照樣畫得出來，只是不再列出 */
 export const STICKERS = [
-  { id: 'eyes', name: '眼睛' },
-  { id: 'sleepy', name: '瞇眼' },
-  { id: 'mouth', name: '嘴巴' },
-  { id: 'brows', name: '眉毛' },
-  { id: 'blush', name: '腮紅' },
+  { id: 'happy', name: '喜' },
+  { id: 'angry', name: '怒' },
+  { id: 'sad', name: '哀' },
+  { id: 'sleepy', name: '瞇' },
 ];

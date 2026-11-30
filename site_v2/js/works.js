@@ -1,4 +1,6 @@
 import { store, esc } from './store.js';
+import { samples } from './data/samples.js';
+import { captureScene } from './scene.js';
 
 function wrap(ctx, text, maxWidth) {
   const lines = [];
@@ -47,12 +49,19 @@ async function download(work) {
   a.click();
 }
 
-export function createWorks({ el, go }) {
+export function createWorks(stage, { el, go }) {
   let armed = false;
   let current = null;
 
+  /** 學生自己的作品排前面，接著是範例；範例的圖第一次用到時才畫 */
+  function all() {
+    const list = samples();
+    list.forEach((w) => { if (!w.thumb) w.thumb = captureScene(stage, w.scene, 960); });
+    return [...store.data.works, ...list];
+  }
+
   function renderList() {
-    const works = store.data.works;
+    const works = all();
     if (!works.length) {
       el.innerHTML = `<div class="empty page"><p>尚無作品</p><a class="btn solid" href="#/">素材庫</a></div>`;
       return;
@@ -76,9 +85,9 @@ export function createWorks({ el, go }) {
           <h2>${esc(current.title)}</h2>
           <p>${esc(current.text)}</p>
           <div class="work-actions">
-            <button type="button" class="btn" data-act="edit">修改</button>
+            ${current.sample ? '' : '<button type="button" class="btn" data-act="edit">修改</button>'}
             <button type="button" class="btn" data-act="download">下載圖片</button>
-            <button type="button" class="btn${armed ? ' solid' : ''}" data-act="delete">${armed ? '確定刪除' : '刪除'}</button>
+            ${current.sample ? '' : `<button type="button" class="btn${armed ? ' solid' : ''}" data-act="delete">${armed ? '確定刪除' : '刪除'}</button>`}
           </div>
         </div>
       </article>`;
@@ -89,6 +98,7 @@ export function createWorks({ el, go }) {
     if (!b || !current) return;
     const act = b.dataset.act;
     if (act === 'download') download(current);
+    if (current.sample) return;
     if (act === 'edit') {
       const p = store.project(current.assetId);
       Object.assign(p, { scene: JSON.parse(JSON.stringify(current.scene)), title: current.title, text: current.text, workId: current.id });
@@ -108,7 +118,7 @@ export function createWorks({ el, go }) {
     title: () => (current ? current.title : '作品'),
     enter(id) {
       armed = false;
-      current = id ? store.data.works.find((w) => w.id === id) : null;
+      current = id ? all().find((w) => w.id === id) : null;
       if (id && !current) { go('#/works'); return; }
       if (current) renderOne(); else renderList();
       el.addEventListener('click', onClick);

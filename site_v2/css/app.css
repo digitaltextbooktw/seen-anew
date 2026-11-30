@@ -379,6 +379,9 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
   font-size: 16px;
 }
 
+.link-form > .icon-btn:first-child { background: var(--tone); }
+.link-form > .icon-btn:first-child:hover { background: var(--tone-2); }
+
 .poses {
   position: fixed;
   z-index: 10;
@@ -441,28 +444,10 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
   background: #fff;
   border: 1.5px solid var(--ink);
   border-radius: 50%;
-  cursor: ew-resize;
+  cursor: move;
 }
 .handle:hover { transform: scale(1.12); }
 
-.joints { position: fixed; z-index: 9; top: 0; left: 0; pointer-events: none; }
-.joint {
-  position: absolute;
-  top: -14px;
-  left: -14px;
-  width: 28px;
-  height: 28px;
-  background: #fff;
-  border: 1.5px solid var(--ink);
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px #fff;
-  pointer-events: auto;
-  touch-action: none;
-  cursor: grab;
-  transition: background-color .12s;
-}
-.joint:hover, .joint:focus-visible { background: var(--ink); }
-.joint:active { cursor: grabbing; background: var(--ink); }
 .pose:disabled { opacity: .35; cursor: not-allowed; background: none; }
 
 .tools {
@@ -477,6 +462,36 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
   pointer-events: auto;
 }
 .tool-row { display: flex; gap: 2px; padding: 2px; background: #fff; }
+.as-input {
+  width: 7.5em;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--tone);
+  font-size: 16px;
+  font-weight: 700;
+}
+.as-input::placeholder { font-weight: 400; }
+
+/* 名牌：物件在場景裡變成什麼 */
+.tags { position: fixed; z-index: 7; top: 0; left: 0; pointer-events: none; }
+.tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 2px 10px;
+  background: var(--ink);
+  color: #fff;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* 從物件的位置看：只留畫面與返回 */
+.peek-exit { display: none; position: fixed; z-index: 16; left: 50%; bottom: calc(var(--bottom) + 24px); margin-left: -22px; }
+#ui-scene[data-peek] .peek-exit { display: inline-flex; }
+#ui-scene[data-peek] > :not(.peek-exit) { display: none; }
 .tool-row.sub .pose { width: 56px; }
 .sticker {
   display: inline-flex;
@@ -601,6 +616,18 @@ body[data-mode="works"] #ui-works {
 .shot:hover img { opacity: .88; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
+/* 物件與它的名牌成對：花椰菜｜大樹 */
+.pair { display: inline-flex; flex: none; }
+.chip.as { background: var(--ink); color: #fff; font-weight: 700; }
+.chip.as:hover { background: #000; }
+
+/* 全景與物件視角兩張圖 */
+.views { display: flex; gap: 8px; margin-top: 8px; }
+.views button { width: 96px; padding: 0; background: var(--tone); box-shadow: inset 0 0 0 1.5px transparent; opacity: .6; transition: opacity .12s; }
+.views button img { display: block; width: 100%; height: auto; }
+.views button:hover { opacity: 1; }
+.views button[aria-checked="true"] { opacity: 1; outline: 2px solid var(--ink); outline-offset: 2px; }
 
 .word-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 48px; }
 .word-name { min-width: 5em; font-size: var(--fs-label); color: var(--muted); }

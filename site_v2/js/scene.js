@@ -11,54 +11,162 @@ const groundGeo = new THREE.PlaneGeometry(400, 120);
 const shadowGeo = new THREE.CircleGeometry(1, 28);
 const Z = new THREE.Vector3(0, 0, 1);
 
+/* ---------- 方向 ----------
+   只繞垂直軸轉的物件用 rotY 記；傾倒過的物件另外用四元數 q 記完整方向。 */
+
+const AXIS_X = new THREE.Vector3(1, 0, 0);
+const AXIS_Y = new THREE.Vector3(0, 1, 0);
+const _tq = new THREE.Quaternion();
+const _tv = new THREE.Vector3();
+
+/** 物件目前的方向，寫進 out */
+function orient(d, out) {
+  return d.q ? out.fromArray(d.q).normalize() : out.setFromAxisAngle(AXIS_Y, d.rotY || 0);
+}
+
+/** 以 base 為起點，繞世界座標的 axis 轉 angle，結果記到 d.q */
+function turnFrom(d, base, axis, angle) {
+  _tq.setFromAxisAngle(axis, angle).multiply(base).normalize();
+  d.q = _tq.toArray().map((v) => Math.round(v * 1e4) / 1e4);
+}
+
+/** 幾乎站直的物件改回只記 rotY，之後轉向、疊放都照原本的方式 */
+function settleUpright(d) {
+  if (!d.q) return;
+  orient(d, _tq);
+  if (_tv.set(0, 1, 0).applyQuaternion(_tq).y < 0.992) return;
+  _tv.set(0, 0, 1).applyQuaternion(_tq);
+  d.rotY = Math.atan2(_tv.x, _tv.z);
+  delete d.q;
+}
+
 /* ---------- 貼紙 ---------- */
 
-const flat = (color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
-const INK = flat('#1a1a1a');
-const WHITE = flat('#ffffff');
-const RED = flat('#b8323a');
-const PINK = flat('#f29bb4');
+/* 每種表情先畫成一張圖，再貼在一片平面上。
+   整張只有一片，疊層之間就不會互相搶深度；眼皮裁在眼睛輪廓裡，不會凸出去。 */
 
-function disc(r, m, x = 0, y = 0, z = 0, sx = 1, sy = 1) {
-  const o = new THREE.Mesh(new THREE.CircleGeometry(r, 20), m);
-  o.position.set(x, y, z);
-  o.scale.set(sx, sy, 1);
-  return o;
+const INK = '#1a1a1a';
+const STICKER_W = 0.46;
+const STICKER_H = 0.32;
+const STICKER_PX = 1600; // 每單位的像素數
+const EYE_X = 0.085;     // 兩眼中心到貼紙中心的距離
+const EYE_R = 0.075;
+const stickerGeo = new THREE.PlaneGeometry(STICKER_W, STICKER_H);
+
+function circle(c, x, y, r, color) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fillStyle = color;
+  c.fill();
 }
 
-function bar(w, h, m, x, y, rz = 0) {
-  const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
-  o.position.set(x, y, 0);
-  o.rotation.z = rz;
-  return o;
+/** 一顆睜開的眼睛：黑框、眼白、瞳孔 */
+function openEye(c, x, px, py, pr) {
+  circle(c, x, 0, EYE_R, INK);
+  circle(c, x, 0, 0.066, '#ffffff');
+  circle(c, x + px, py, pr, INK);
 }
 
-// 看不見的感應墊：整張貼紙（含兩眼之間的空隙）都抓得到
-const PAD = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
-const padGeo = new THREE.PlaneGeometry(0.4, 0.24);
+function drawSticker(c, type) {
+  c.lineCap = 'round';
+  c.strokeStyle = INK;
+  [-1, 1].forEach((s) => {
+    const x = s * EYE_X;
+    if (type === 'eyes') {
+      openEye(c, x, 0.012, 0, 0.032);
+    } else if (type === 'happy') {
+      // 喜：睜大的眼睛，下緣被笑起來的臉頰往上推成弧線
+      openEye(c, x, 0, 0.022, 0.034);
+      circle(c, x + 0.013, 0.036, 0.011, '#ffffff');
+      c.save();
+      c.beginPath();
+      c.arc(x, 0, EYE_R, 0, Math.PI * 2);
+      c.clip();
+      c.globalCompositeOperation = 'destination-out';
+      circle(c, x, -0.11, 0.09, '#000');
+      c.globalCompositeOperation = 'source-over';
+      c.lineWidth = 0.02;
+      c.beginPath();
+      c.arc(x, -0.11, 0.09, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    } else if (type === 'angry' || type === 'sad') {
+      // 怒：眉毛往中間壓低；哀：眉毛往外側垂下
+      const k = type === 'angry' ? 1 : -1;
+      openEye(c, x, -s * k * 0.008, -0.018, 0.03);
+      c.save();
+      c.translate(x, 0.058);
+      c.rotate(s * k * 0.45);
+      c.fillStyle = INK;
+      c.fillRect(-0.1, -0.035, 0.2, 0.07);
+      c.restore();
+    } else if (type === 'sleepy') {
+      c.lineWidth = 0.018;
+      c.beginPath();
+      c.arc(x, 0.02, 0.059, Math.PI * 1.08, Math.PI * 1.92);
+      c.stroke();
+    } else if (type === 'brows') {
+      c.save();
+      c.translate(x, 0);
+      c.rotate(s * 0.4);
+      c.fillStyle = INK;
+      c.fillRect(-0.055, -0.014, 0.11, 0.028);
+      c.restore();
+    } else if (type === 'blush') {
+      c.save();
+      c.translate(s * 0.12, 0);
+      c.scale(1, 0.65);
+      circle(c, 0, 0, 0.055, '#f29bb4');
+      c.restore();
+    }
+  });
+  if (type === 'mouth') {
+    c.beginPath();
+    c.arc(0, 0.04, 0.1, Math.PI, Math.PI * 2);
+    c.closePath();
+    c.fillStyle = '#b8323a';
+    c.fill();
+  }
+}
+
+const stickerMaps = new Map();
+
+function stickerMap(type) {
+  if (stickerMaps.has(type)) return stickerMaps.get(type);
+  const canvas = document.createElement('canvas');
+  canvas.width = STICKER_W * STICKER_PX;
+  canvas.height = STICKER_H * STICKER_PX;
+  const c = canvas.getContext('2d');
+  // 之後的座標都用貼紙自己的單位，原點在中心、y 朝上
+  c.setTransform(STICKER_PX, 0, 0, -STICKER_PX, canvas.width / 2, canvas.height / 2);
+  drawSticker(c, type);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  stickerMaps.set(type, map);
+  return map;
+}
+
+/* 貼紙是平的，物件表面是彎的：照實際深度畫，貼紙的邊會陷進表面被切掉。
+   所以畫的時候把貼紙往鏡頭方向挪一點（bias，單位是裁剪空間的深度），
+   它就一直浮在自己貼的那個面前面；背面的貼紙隔著整個物件，照樣被擋住。 */
+function stickerMaterial(type) {
+  const mat = new THREE.MeshBasicMaterial({ map: stickerMap(type), transparent: true, alphaTest: 0.02, depthWrite: false, side: THREE.DoubleSide });
+  mat.userData.bias = { value: 0 };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uBias = mat.userData.bias;
+    shader.vertexShader = `uniform float uBias;
+${shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+  gl_Position.z -= uBias * gl_Position.w;`)}`;
+  };
+  mat.customProgramCacheKey = () => 'sticker-bias';
+  return mat;
+}
 
 function buildSticker(type) {
   const g = new THREE.Group();
-  const pad = new THREE.Mesh(padGeo, PAD);
-  pad.position.z = 0.006;
-  g.add(pad);
-  if (type === 'eyes') {
-    [-1, 1].forEach((s) => g.add(disc(0.075, INK, s * 0.085, 0, 0), disc(0.066, WHITE, s * 0.085, 0, 0.002), disc(0.032, INK, s * 0.085 + 0.012, 0, 0.004)));
-  } else if (type === 'sleepy') {
-    [-1, 1].forEach((s) => {
-      const arc = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.068, 16, 1, Math.PI, Math.PI), INK);
-      arc.position.set(s * 0.085, 0.02, 0);
-      g.add(arc);
-    });
-  } else if (type === 'mouth') {
-    const m = new THREE.Mesh(new THREE.CircleGeometry(0.1, 20, Math.PI, Math.PI), RED);
-    m.position.y = 0.04;
-    g.add(m);
-  } else if (type === 'brows') {
-    g.add(bar(0.11, 0.028, INK, -0.085, 0, -0.4), bar(0.11, 0.028, INK, 0.085, 0, 0.4));
-  } else {
-    g.add(disc(0.055, PINK, -0.12, 0, 0, 1, 0.65), disc(0.055, PINK, 0.12, 0, 0, 1, 0.65));
-  }
+  // 整片平面都抓得到，兩眼之間的空隙也算
+  g.add(new THREE.Mesh(stickerGeo, stickerMaterial(type)));
   return g;
 }
 
@@ -75,6 +183,7 @@ function createWorld() {
   ground.position.set(0, 0, 52); // 遠端邊緣在 z = -8，形成地平線
   root.add(ground, shadows, objects);
   const nodes = new Map();
+  const _fit = new THREE.Box3();
   let light = 1;
 
   function applySticker(node, st) {
@@ -83,16 +192,31 @@ function createWorld() {
     st.node.quaternion.setFromUnitVectors(Z, n);
     st.node.rotateZ(st.rot || 0);
     st.node.scale.setScalar(st.s);
+    // 往鏡頭挪「貼紙寬度的一半」左右；正交鏡頭的深度範圍是 400 個單位
+    const face = st.node.children[0];
+    if (face && face.material.userData.bias) face.material.userData.bias.value = (0.2 * st.s * node.wrap.scale.x * 2) / 400;
   }
 
   function refresh(node) {
     const d = node.data;
     const asset = getAsset(d.assetId);
     const s = asset.size * BASE * d.scale;
-    node.wrap.position.set(d.x, d.y || 0, d.z);
-    node.wrap.rotation.y = d.rotY;
     node.wrap.scale.setScalar(s);
-    const r = node.model.userData.r * s * 1.15;
+    let r = node.model.userData.r * s * 1.15;
+    if (d.q) {
+      // 傾倒：繞物件的中心轉，再讓最低點落回地面（或它站著的那個面）
+      node.wrap.quaternion.fromArray(d.q).normalize();
+      const half = (node.model.userData.h * s) / 2;
+      _tv.set(0, half, 0).applyQuaternion(node.wrap.quaternion);
+      node.wrap.position.set(d.x - _tv.x, (d.y || 0) + half - _tv.y, d.z - _tv.z);
+      node.wrap.updateMatrixWorld(true);
+      _fit.setFromObject(node.model);
+      node.wrap.position.y += (d.y || 0) - _fit.min.y;
+      r = (Math.max(_fit.max.x - _fit.min.x, _fit.max.z - _fit.min.z) / 2) * 1.05;
+    } else {
+      node.wrap.position.set(d.x, d.y || 0, d.z);
+      node.wrap.rotation.set(0, d.rotY, 0);
+    }
     const low = 1 - light;
     node.shadow.position.set(d.x + low * r * 0.7, (d.y || 0) + 0.012, d.z);
     node.shadow.scale.set(r * (1 + low * 0.9), r * 0.8, 1);
@@ -146,7 +270,7 @@ function createWorld() {
       node.model.traverse((o) => o.geometry && o.geometry.dispose());
     }
     const asset = getAsset(node.data.assetId);
-    node.model = buildAsset(asset.id, node.data.pose || defaultPose(asset), { joints: node.data.joints, held: node.data.held });
+    node.model = buildAsset(asset.id, node.data.pose || defaultPose(asset), { held: node.data.held });
     node.wrap.add(node.model);
     // 手上物件原本貼的貼紙照樣畫出來（只顯示，選不到）
     Object.entries(node.model.userData.held).forEach(([k, item]) => {
@@ -210,7 +334,55 @@ function createWorld() {
     look(stage, data);
   }
 
-  return { root, objects, nodes, addNode, setModel, refresh, load, look, clear, buildSticker, applySticker, supports, restY, settle };
+  /* 從物件的位置看：有眼睛貼紙就從貼紙的位置、朝貼紙面對的方向看；
+     否則從頭部高度朝正面看（動物的頭在 +X，其餘朝 +Z）。 */
+  const _eyeBox = new THREE.Box3();
+  function eyePose(node) {
+    node.wrap.updateMatrixWorld(true);
+    const pos = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const st = node.data.stickers.find((s) => EYES.includes(s.type) && node.stickers.get(s.id));
+    if (st) {
+      const sn = node.stickers.get(st.id);
+      sn.getWorldPosition(pos);
+      sn.getWorldDirection(dir);
+    } else {
+      const front = getAsset(node.data.assetId).cat === 'animal' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+      dir.copy(front).applyQuaternion(node.wrap.quaternion);
+      _eyeBox.setFromObject(node.model);
+      const half = node.model.userData.r * node.wrap.scale.x;
+      _eyeBox.getCenter(pos);
+      pos.y = _eyeBox.min.y + (_eyeBox.max.y - _eyeBox.min.y) * 0.85;
+      pos.addScaledVector(dir, half * 0.6);
+    }
+    dir.y = clamp(dir.y, -0.25, 0.25);
+    dir.normalize();
+    pos.y = Math.max(pos.y, 0.06);
+    return { pos, dir };
+  }
+
+  /** 把透視鏡頭擺到物件的眼睛位置；yaw、pitch 是轉頭的角度 */
+  function aimEye(stage, node, yaw = 0, pitch = 0) {
+    const { pos, dir } = eyePose(node);
+    const a = Math.atan2(dir.x, dir.z) + yaw;
+    const p = clamp(Math.asin(dir.y) + pitch, -0.9, 0.9);
+    stage.eye.position.copy(pos);
+    stage.eye.lookAt(pos.x + Math.sin(a) * Math.cos(p), pos.y + Math.sin(p), pos.z + Math.cos(a) * Math.cos(p));
+    stage.eye.updateMatrixWorld();
+  }
+
+  return { root, objects, nodes, addNode, setModel, refresh, load, look, clear, buildSticker, applySticker, supports, restY, settle, aimEye };
+}
+
+const EYES = ['eyes', 'happy', 'angry', 'sad', 'sleepy'];
+
+/** 人和動物本來就有臉，不再貼表情 */
+const hasFace = (a) => !!a && (a.cat === 'animal' || a.cat === 'people');
+
+/** 這個物件有沒有「眼睛」可以看出去 */
+export function canPeek(d) {
+  const a = getAsset(d.assetId);
+  return !!a && (a.cat === 'animal' || a.cat === 'people' || (d.stickers || []).some((s) => EYES.includes(s.type)));
 }
 
 export function newScene(assetId, pose) {
@@ -218,7 +390,7 @@ export function newScene(assetId, pose) {
 }
 
 /** 把場景資料畫成一張圖（JPEG dataURL） */
-export function captureScene(stage, data, maxW = 1280) {
+export function captureScene(stage, data, maxW = 1280, { eye } = {}) {
   const world = createWorld();
   const was = stage.active;
   stage.scene.add(world.root);
@@ -228,7 +400,17 @@ export function captureScene(stage, data, maxW = 1280) {
   const bg = stage.scene.background.clone();
   stage.pitched();
   world.load(stage, data);
-  stage.render();
+  const from = eye ? world.nodes.get(eye) : null;
+  if (from) {
+    // 從這個物件的位置看出去，自己不入鏡
+    world.settle();
+    world.aimEye(stage, from);
+    from.wrap.visible = false;
+    from.shadow.visible = false;
+    stage.render(stage.eye);
+  } else {
+    stage.render(stage.camera);
+  }
   const src = stage.canvas;
   const w = Math.min(maxW, src.width);
   const h = Math.round((w * src.height) / src.width);
@@ -263,6 +445,8 @@ export function createSceneEditor(stage, { el, onChange }) {
   let hIndex = -1;
   let sub = null;          // 'pose' | 'sticker' | 'hold' | null
   let overlay = false;
+  let peek = null;         // 從物件的位置看：{ uid, yaw, pitch }
+  const tagEls = new Map(); // 名牌：uid → 元素
   const pointers = new Map();
   let pinch = null;
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -270,7 +454,7 @@ export function createSceneEditor(stage, { el, onChange }) {
   const _box = new THREE.Box3();
   const _up = new THREE.Vector3();
 
-  let gizmo, tools, bar, jointsEl;
+  let gizmo, tools, bar, tagsEl, peekEl;
 
   const node = () => (sel ? world.nodes.get(sel.uid) : null);
   const stickerData = () => {
@@ -292,7 +476,7 @@ export function createSceneEditor(stage, { el, onChange }) {
   }
 
   function restore(i) {
-    if (i < 0 || i >= history.length) return;
+    if (i < 0 || i >= history.length || peek) return;
     hIndex = i;
     data = JSON.parse(history[i]);
     store.project(asset.id).scene = data;
@@ -347,7 +531,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     const p = n.wrap.worldToLocal(h.point.clone());
     const normal = h.face.normal.clone().transformDirection(h.object.matrixWorld);
     normal.applyQuaternion(n.wrap.quaternion.clone().invert());
-    return { p: p.toArray(), n: normal.toArray() };
+    return { p: p.toArray(), n: normal.toArray(), d: h.distance };
   }
 
   function select(s) {
@@ -399,10 +583,16 @@ export function createSceneEditor(stage, { el, onChange }) {
 
   function addSticker(type) {
     const n = node();
-    if (!n) return;
+    if (!n || hasFace(getAsset(n.data.assetId))) return;
     const c = screenBox(n.wrap);
-    const ndc = new THREE.Vector2(((c.x + c.w / 2) / stage.W) * 2 - 1, -((c.y + c.h * 0.36) / stage.H) * 2 + 1);
-    const at = surfaceHit(n, ndc) || { p: [0, n.model.userData.h * 0.65, n.model.userData.r], n: [0, 0, 1] };
+    // 先試偏上的位置（臉通常在上半部）；往下有明顯更靠近鏡頭的面，就改貼在那裡
+    let at = null;
+    [0.36, 0.5, 0.64].forEach((f) => {
+      const ndc = new THREE.Vector2(((c.x + c.w / 2) / stage.W) * 2 - 1, -((c.y + c.h * f) / stage.H) * 2 + 1);
+      const hit = surfaceHit(n, ndc);
+      if (hit && (!at || hit.d < at.d - 0.2 * n.wrap.scale.x)) at = hit;
+    });
+    at = at || { p: [0, n.model.userData.h * 0.65, n.model.userData.r], n: [0, 0, 1] };
     const st = { id: uid(), type, p: at.p, n: at.n, s: 1, rot: 0 };
     n.data.stickers.push(st);
     const sn = world.buildSticker(type);
@@ -433,7 +623,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     const k = !held.r ? 'r' : !held.l ? 'l' : null;
     if (!k) return;
     data.objects = data.objects.filter((x) => x !== o);
-    held[k] = { assetId: o.assetId, pose: o.pose, scale: o.scale, rotY: o.rotY, stickers: o.stickers };
+    held[k] = { assetId: o.assetId, pose: o.pose, scale: o.scale, rotY: o.rotY, stickers: o.stickers, as: o.as || '' };
     world.load(stage, data);
     renderTools();
     commit();
@@ -447,78 +637,12 @@ export function createSceneEditor(stage, { el, onChange }) {
     const side = k === 'r' ? 1 : -1;
     const reach = getAsset(n.data.assetId).size * BASE * n.data.scale * 0.35 + 0.4;
     data.objects.push({
-      uid: uid(), assetId: h.assetId, pose: h.pose || null, scale: h.scale || 1, rotY: h.rotY ?? 0.4, stickers: h.stickers || [],
+      uid: uid(), assetId: h.assetId, pose: h.pose || null, scale: h.scale || 1, rotY: h.rotY ?? 0.4, stickers: h.stickers || [], as: h.as || '',
       x: clamp(n.data.x + side * reach * Math.cos(n.data.rotY), -stage.viewW / 2, stage.viewW / 2),
       z: clamp(n.data.z - side * reach * Math.sin(n.data.rotY) + 0.3, -7.5, 8.5),
     });
     world.load(stage, data);
     renderTools();
-    commit();
-  }
-
-  /* --- 四肢 --- */
-
-  // 把手放在每段肢體的末端：拖手肘轉上臂、拖手轉前臂，腿同理
-  const LIMBS = [
-    { key: 'lSh', end: (u) => u.joints.lEl, name: '右手肘' }, { key: 'lEl', end: (u) => u.hands.l, name: '右手' },
-    { key: 'rSh', end: (u) => u.joints.rEl, name: '左手肘' }, { key: 'rEl', end: (u) => u.hands.r, name: '左手' },
-    { key: 'lHip', end: (u) => u.joints.lKnee, name: '右膝' }, { key: 'lKnee', end: (u) => u.feet.l, name: '右腳' },
-    { key: 'rHip', end: (u) => u.joints.rKnee, name: '左膝' }, { key: 'rKnee', end: (u) => u.feet.r, name: '左腳' },
-  ];
-  const DOWN = new THREE.Vector3(0, -1, 0);
-  const _a = new THREE.Vector3();
-  const _b = new THREE.Vector3();
-  const _q = new THREE.Quaternion();
-  const facing = new THREE.Plane();
-
-  /** 讓某段肢體指向世界座標的方向 */
-  function aimLimb(n, key, worldDir) {
-    const j = n.model.userData.joints[key];
-    j.parent.getWorldQuaternion(_q).invert();
-    const local = worldDir.clone().applyQuaternion(_q).normalize();
-    j.quaternion.setFromUnitVectors(DOWN, local);
-    (n.data.joints || (n.data.joints = {}))[key] = local.toArray().map((v) => Math.round(v * 1000) / 1000);
-  }
-
-  function limbDrag(ev) {
-    const b = ev.target.closest('.joint');
-    const n = node();
-    if (!b || !n) return;
-    ev.preventDefault();
-    const key = b.dataset.joint;
-    b.setPointerCapture(ev.pointerId);
-    const move = (e) => {
-      // 游標投影到「通過關節、面向鏡頭」的平面
-      n.model.userData.joints[key].getWorldPosition(_a);
-      facing.setFromNormalAndCoplanarPoint(stage.camera.getWorldDirection(_b), _a);
-      stage.raycaster.setFromCamera(stage.ndc(e), stage.camera);
-      if (!stage.raycaster.ray.intersectPlane(facing, _b)) return;
-      if (_b.sub(_a).lengthSq() < 1e-6) return;
-      aimLimb(n, key, _b);
-    };
-    const up = () => {
-      b.removeEventListener('pointermove', move);
-      b.removeEventListener('pointerup', up);
-      b.removeEventListener('pointercancel', up);
-      commit();
-    };
-    b.addEventListener('pointermove', move);
-    b.addEventListener('pointerup', up);
-    b.addEventListener('pointercancel', up);
-  }
-
-  function limbKey(ev) {
-    const b = ev.target.closest('.joint');
-    const n = node();
-    const turn = { ArrowLeft: -0.12, ArrowDown: -0.12, ArrowRight: 0.12, ArrowUp: 0.12 }[ev.key];
-    if (!b || !n) return;
-    ev.stopPropagation(); // 把手有焦點時，方向鍵不移動整個人
-    if (!turn) return;
-    ev.preventDefault();
-    const key = b.dataset.joint;
-    const dir = DOWN.clone().applyQuaternion(n.model.userData.joints[key].getWorldQuaternion(_q));
-    dir.applyAxisAngle(stage.camera.getWorldDirection(_b), turn);
-    aimLimb(n, key, dir);
     commit();
   }
 
@@ -533,14 +657,45 @@ export function createSceneEditor(stage, { el, onChange }) {
     commit();
   }
 
+  /* --- 從物件的位置看 --- */
+
+  function startPeek() {
+    const n = node();
+    if (!n || !canPeek(n.data)) return;
+    peek = { uid: n.data.uid, yaw: 0, pitch: 0 };
+    n.wrap.visible = false;
+    n.shadow.visible = false;
+    world.aimEye(stage, n);
+    stage.view = stage.eye;
+    el.dataset.peek = '1';
+    pointers.clear();
+    action = null;
+    pinch = null;
+    stage.canvas.style.cursor = 'grab';
+    peekEl.focus();
+  }
+
+  function endPeek() {
+    if (!peek) return;
+    const n = world.nodes.get(peek.uid);
+    if (n) { n.wrap.visible = true; world.refresh(n); }
+    const seen = peek.uid;
+    peek = null;
+    stage.view = stage.camera;
+    delete el.dataset.peek;
+    stage.canvas.style.cursor = '';
+    if (n && data.eye !== seen) { data.eye = seen; commit(); }
+  }
+
   /* --- 畫布指標 --- */
 
   function onDown(ev) {
     stage.canvas.setPointerCapture(ev.pointerId);
     pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (peek) { stage.canvas.style.cursor = 'grabbing'; return; }
     if (pointers.size === 2 && node() && !sel.stickerId) {
       const [a, b] = [...pointers.values()];
-      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x), scale: node().data.scale, rotY: node().data.rotY };
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x), scale: node().data.scale, rotY: node().data.rotY, q: node().data.q ? orient(node().data, new THREE.Quaternion()) : null };
       action = null;
       return;
     }
@@ -565,12 +720,26 @@ export function createSceneEditor(stage, { el, onChange }) {
 
   function onMove(ev) {
     const p = pointers.get(ev.pointerId);
+    if (peek) {
+      // 拖曳＝轉頭
+      const from = world.nodes.get(peek.uid);
+      if (p && from) {
+        peek.yaw += (ev.clientX - p.x) * 0.005;
+        peek.pitch = clamp(peek.pitch + (ev.clientY - p.y) * 0.004, -0.7, 0.7);
+        p.x = ev.clientX;
+        p.y = ev.clientY;
+        world.aimEye(stage, from, peek.yaw, peek.pitch);
+      }
+      return;
+    }
     if (p) { p.x = ev.clientX; p.y = ev.clientY; }
     const n = node();
     if (pinch && pointers.size === 2 && n) {
       const [a, b] = [...pointers.values()];
       n.data.scale = clamp(pinch.scale * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d), 0.1, 12);
-      n.data.rotY = pinch.rotY - (Math.atan2(b.y - a.y, b.x - a.x) - pinch.ang);
+      const turn = -(Math.atan2(b.y - a.y, b.x - a.x) - pinch.ang);
+      n.data.rotY = pinch.rotY + turn;
+      if (pinch.q) turnFrom(n.data, pinch.q, AXIS_Y, turn);
       world.refresh(n);
       return;
     }
@@ -605,6 +774,7 @@ export function createSceneEditor(stage, { el, onChange }) {
 
   function onUp(ev) {
     pointers.delete(ev.pointerId);
+    if (peek) { stage.canvas.style.cursor = 'grab'; return; }
     stage.canvas.style.cursor = '';
     if (pinch && pointers.size < 2) { pinch = null; commit(); return; }
     if (action && action.moved) commit();
@@ -613,7 +783,7 @@ export function createSceneEditor(stage, { el, onChange }) {
 
   function onWheel(ev) {
     const n = node();
-    if (!n) return;
+    if (!n || peek) return;
     ev.preventDefault();
     const f = ev.deltaY > 0 ? 0.93 : 1.07;
     const st = stickerData();
@@ -625,7 +795,11 @@ export function createSceneEditor(stage, { el, onChange }) {
   }
 
   function onKey(ev) {
-    if (ev.target.closest('input, textarea, [contenteditable]')) return;
+    if (ev.target.closest('input, textarea, [contenteditable]')) {
+      if (ev.key === 'Enter' && !ev.isComposing && ev.target.matches('.as-input')) ev.target.blur();
+      return;
+    }
+    if (peek) { if (ev.key === 'Escape') endPeek(); return; }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
       ev.preventDefault();
       restore(hIndex + (ev.shiftKey ? 1 : -1));
@@ -645,8 +819,15 @@ export function createSceneEditor(stage, { el, onChange }) {
       case 'ArrowDown': d.z += step; break;
       case '+': case '=': if (st) st.s = clamp(st.s * 1.1, 0.3, 5); else d.scale = clamp(d.scale * 1.1, 0.1, 12); break;
       case '-': case '_': if (st) st.s = clamp(st.s / 1.1, 0.3, 5); else d.scale = clamp(d.scale / 1.1, 0.1, 12); break;
-      case '[': if (st) st.rot += 0.15; else d.rotY -= 0.15; break;
-      case ']': if (st) st.rot -= 0.15; else d.rotY += 0.15; break;
+      case '[': case ']': {
+        const turn = ev.key === '[' ? -0.15 : 0.15;
+        if (st) st.rot -= turn;
+        else {
+          if (d.q) turnFrom(d, orient(d, new THREE.Quaternion()), AXIS_Y, turn);
+          d.rotY += turn;
+        }
+        break;
+      }
       case 'Delete': case 'Backspace': removeSelected(); ev.preventDefault(); return;
       default: used = false;
     }
@@ -686,8 +867,11 @@ export function createSceneEditor(stage, { el, onChange }) {
       a: Math.atan2(ev.clientY - cy, ev.clientX - cx),
       scale: st ? st.s : n.data.scale,
       rot: st ? st.rot || 0 : n.data.rotY,
-    };
-    const handle = ev.currentTarget;
+      y: ev.clientY,
+      q: orient(n.data, new THREE.Quaternion()),
+      tilted: !!n.data.q,
+      axis: null, // 上方把手：先看拖曳方向，左右＝轉向，上下＝前後傾倒
+    };    const handle = ev.currentTarget;
     handle.setPointerCapture(ev.pointerId);
     const move = (e) => {
       if (kind === 'scale') {
@@ -697,7 +881,18 @@ export function createSceneEditor(stage, { el, onChange }) {
       } else if (st) {
         st.rot = start.rot - (Math.atan2(e.clientY - cy, e.clientX - cx) - start.a);
       } else {
-        n.data.rotY = start.rot + (e.clientX - start.x) * 0.012;
+        const dx = e.clientX - start.x;
+        const dy = e.clientY - start.y;
+        if (!start.axis) {
+          if (Math.hypot(dx, dy) < 8) return;
+          start.axis = Math.abs(dx) >= Math.abs(dy) ? 'yaw' : 'tip';
+        }
+        if (start.axis === 'yaw') {
+          n.data.rotY = start.rot + dx * 0.012;
+          if (start.tilted) turnFrom(n.data, start.q, AXIS_Y, dx * 0.012);
+        } else {
+          turnFrom(n.data, start.q, AXIS_X, dy * 0.012);
+        }
       }
       world.refresh(n);
     };
@@ -705,6 +900,7 @@ export function createSceneEditor(stage, { el, onChange }) {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);
       handle.removeEventListener('pointercancel', up);
+      if (!st) { settleUpright(n.data); world.refresh(n); renderTools(); }
       commit();
     };
     handle.addEventListener('pointermove', move);
@@ -714,7 +910,7 @@ export function createSceneEditor(stage, { el, onChange }) {
 
   function renderTools() {
     const n = node();
-    if (!n) { gizmo.hidden = true; tools.hidden = true; jointsEl.hidden = true; return; }
+    if (!n) { gizmo.hidden = true; tools.hidden = true; return; }
     gizmo.hidden = false;
     tools.hidden = false;
     const a = getAsset(n.data.assetId);
@@ -731,21 +927,21 @@ export function createSceneEditor(stage, { el, onChange }) {
       const item = (id, attr, on) => `<button type="button" class="pose${on ? ' on' : ''}" aria-pressed="${on}" ${attr}${!on && full ? ' disabled' : ''}><img src="${thumb(id)}" alt=""><span>${esc(getAsset(id).name)}</span></button>`;
       row = ['r', 'l'].filter((k) => held[k]).map((k) => item(held[k].assetId, `data-drop="${k}"`, true)).join('')
         + data.objects.filter((o) => o.uid !== n.data.uid && canHold(o)).map((o) => item(o.assetId, `data-take="${o.uid}"`, false)).join('');
-    } else if (sub === 'sticker') {
+    } else if (sub === 'sticker' && !hasFace(a)) {
       row = STICKERS.map((s) => `<button type="button" class="sticker" aria-label="${s.name}" title="${s.name}" data-sticker="${s.id}">${STICKER_ICON[s.id]}</button>`).join('');
     }
+    gizmo.dataset.kind = isSticker ? 'sticker' : 'object';
     tools.innerHTML = `
       <div class="tool-row">
+        ${!isSticker ? `<input class="as-input" value="${esc(n.data.as || '')}" placeholder="像…" aria-label="像什麼" maxlength="8" autocomplete="off" data-uid="${n.data.uid}">` : ''}
+        ${!isSticker && canPeek(n.data) ? `<button type="button" class="icon-btn" aria-label="視角" title="視角" data-tool="peek">${ICON.eye}</button>` : ''}
         ${!isSticker && a.poses ? `<button type="button" class="icon-btn${sub === 'pose' ? ' on' : ''}" aria-label="姿勢" title="姿勢" aria-expanded="${sub === 'pose'}" data-tool="pose">${ICON.pose}</button>` : ''}
         ${!isSticker && a.hands ? `<button type="button" class="icon-btn${sub === 'hold' ? ' on' : ''}" aria-label="拿" title="拿" aria-expanded="${sub === 'hold'}" data-tool="hold"${holdable(n) ? '' : ' disabled'}>${ICON.hold}</button>` : ''}
-        <button type="button" class="icon-btn${sub === 'sticker' ? ' on' : ''}" aria-label="貼紙" title="貼紙" aria-expanded="${sub === 'sticker'}" data-tool="sticker">${ICON.sticker}</button>
+        ${hasFace(a) ? '' : `<button type="button" class="icon-btn${sub === 'sticker' ? ' on' : ''}" aria-label="表情" title="表情" aria-expanded="${sub === 'sticker'}" data-tool="sticker">${ICON.sticker}</button>`}
         ${!isSticker ? `<button type="button" class="icon-btn" aria-label="複製" title="複製" data-tool="copy">${ICON.copy}</button>` : ''}
         <button type="button" class="icon-btn" aria-label="刪除" title="刪除" data-tool="delete">${ICON.trash}</button>
       </div>
       ${row ? `<div class="tool-row sub">${row}</div>` : ''}`;
-    const limbs = !isSticker && sub === 'pose' && !!a.hands;
-    jointsEl.hidden = !limbs;
-    jointsEl.innerHTML = limbs ? LIMBS.map((l) => `<button type="button" class="joint" data-joint="${l.key}" aria-label="${l.name}" title="${l.name}"></button>`).join('') : '';
   }
 
   function onToolsClick(ev) {
@@ -755,10 +951,44 @@ export function createSceneEditor(stage, { el, onChange }) {
     if (d.take) { take(d.take); return; }
     if (d.drop) { putDown(d.drop); return; }
     if (d.tool === 'pose' || d.tool === 'sticker' || d.tool === 'hold') { sub = sub === d.tool ? null : d.tool; renderTools(); return; }
+    if (d.tool === 'peek') { startPeek(); return; }
     if (d.tool === 'copy') duplicate();
     if (d.tool === 'delete') removeSelected();
     if (d.pose) setPose(d.pose);
     if (d.sticker) addSticker(d.sticker);
+  }
+
+  /* --- 名牌：這個物件在場景裡變成什麼 --- */
+
+  let nameTimer = 0;
+
+  function onToolsInput(ev) {
+    const t = ev.target;
+    if (!t.matches('.as-input')) return;
+    const o = data.objects.find((x) => x.uid === t.dataset.uid);
+    if (!o) return;
+    o.as = t.value.trim();
+    // 邊打邊存進資料，換選別的物件時輸入到一半的字不會掉
+    clearTimeout(nameTimer);
+    nameTimer = setTimeout(commit, 400);
+  }
+
+  function syncTags() {
+    world.nodes.forEach((n, id) => {
+      const text = (!sel || sel.uid !== id) && n.data.as ? n.data.as : '';
+      let t = tagEls.get(id);
+      if (!text) { if (t) { t.remove(); tagEls.delete(id); } return; }
+      if (!t) {
+        t = document.createElement('span');
+        t.className = 'tag';
+        tagsEl.appendChild(t);
+        tagEls.set(id, t);
+      }
+      if (t.textContent !== text) t.textContent = text;
+      const b = screenBox(n.model);
+      t.style.transform = `translate(${(b.x + b.w / 2).toFixed(1)}px, ${Math.max(b.y - 8, 110).toFixed(1)}px) translate(-50%, -100%)`;
+    });
+    tagEls.forEach((t, id) => { if (!world.nodes.has(id)) { t.remove(); tagEls.delete(id); } });
   }
 
   /* --- 底部列 --- */
@@ -864,18 +1094,21 @@ export function createSceneEditor(stage, { el, onChange }) {
         <button type="button" class="handle rot" aria-label="旋轉" title="旋轉">${ICON.rotate}</button>
         <button type="button" class="handle size" aria-label="放大縮小" title="放大縮小"></button>
       </div>
-      <div class="joints" hidden></div>
+      <div class="tags" aria-hidden="true"></div>
       <div class="tools" hidden></div>
-      <div class="scene-bar"></div>`;
+      <div class="scene-bar"></div>
+      <button type="button" class="icon-btn solid peek-exit" aria-label="返回" title="返回">${ICON.back}</button>`;
+    tagsEl = el.querySelector('.tags');
+    tagEls.clear();
+    peekEl = el.querySelector('.peek-exit');
+    peekEl.addEventListener('click', endPeek);
     gizmo = el.querySelector('.gizmo');
     tools = el.querySelector('.tools');
     bar = el.querySelector('.scene-bar');
     gizmo.querySelector('.rot').addEventListener('pointerdown', (e) => handleDrag('rot', e));
     gizmo.querySelector('.size').addEventListener('pointerdown', (e) => handleDrag('scale', e));
-    jointsEl = el.querySelector('.joints');
-    jointsEl.addEventListener('pointerdown', limbDrag);
-    jointsEl.addEventListener('keydown', limbKey);
     tools.addEventListener('click', onToolsClick);
+    tools.addEventListener('input', onToolsInput);
     bar.addEventListener('click', onBarClick);
     bar.addEventListener('pointerdown', onBarDown);
     bar.addEventListener('input', onBarInput);
@@ -885,6 +1118,8 @@ export function createSceneEditor(stage, { el, onChange }) {
   return {
     keepsLook: true,
     update() {
+      if (peek) return;
+      syncTags();
       const t = target();
       if (!t) return;
       const b = screenBox(t);
@@ -903,31 +1138,23 @@ export function createSceneEditor(stage, { el, onChange }) {
       const floor = stage.H - bar.offsetHeight - 68 - tools.offsetHeight;
       let tx = clamp((x0 + x1) / 2 - tw / 2, 8, stage.W - tw - 8);
       let ty = Math.min(y1 + 20, floor);
-      if (!jointsEl.hidden) {
-        // 擺四肢時工具列移到旁邊，腳上的把手才不會被蓋住
-        tx = x1 + 28 + tw <= stage.W - 8 ? x1 + 28 : Math.max(8, x0 - 28 - tw);
-        ty = clamp((y0 + y1) / 2 - tools.offsetHeight / 2, top, floor);
-      }
       tools.style.transform = `translate(${tx}px, ${ty}px)`;
-      if (!jointsEl.hidden) {
-        const u = node().model.userData;
-        LIMBS.forEach((l, i) => {
-          const p = l.end(u).getWorldPosition(_a);
-          const s = stage.toScreen(p.x, p.y, p.z);
-          jointsEl.children[i].style.transform = `translate(${s.x}px, ${s.y}px)`;
-        });
-      }
     },
     resize() {},
     undo: () => restore(hIndex - 1),
     redo: () => restore(hIndex + 1),
-    canUndo: () => hIndex > 0,
-    canRedo: () => hIndex < history.length - 1,
+    canUndo: () => !peek && hIndex > 0,
+    canRedo: () => !peek && hIndex < history.length - 1,
     enter(a) {
       asset = a;
       const project = store.project(a.id);
       if (!project.scene) project.scene = newScene(a.id, project.pose);
       data = project.scene;
+      // 主角的名牌先帶入選好的聯想；改過或清空之後就照學生填的
+      const lead = data.objects.find((o) => o.assetId === a.id);
+      const link = store.pickedLink(a.id);
+      if (lead && lead.as === undefined && link) { lead.as = link.like.slice(0, 8); store.save(); }
+      peek = null;
       history = [JSON.stringify(data)];
       hIndex = 0;
       sel = null;
@@ -947,6 +1174,10 @@ export function createSceneEditor(stage, { el, onChange }) {
       window.addEventListener('keydown', onKey);
     },
     leave() {
+      clearTimeout(nameTimer);
+      if (peek) endPeek();
+      store.project(asset.id).scene = data;
+      store.save();
       world.root.visible = false;
       world.clear();
       pointers.clear();

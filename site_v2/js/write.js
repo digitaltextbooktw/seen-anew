@@ -1,22 +1,45 @@
 import { getAsset } from './models/index.js';
 import { store, uid, esc } from './store.js';
-import { captureScene, newScene } from './scene.js';
+import { captureScene, newScene, canPeek } from './scene.js';
 
 export function createWrite(stage, { el, go }) {
   let asset = null;
   let project = null;
   let image = '';
+  let eyeImage = '';   // 從物件的位置看出去的那一張
+  let eyeName = '';
+  let view = 'main';   // 'main' | 'eye'
+  const shown = () => (view === 'eye' && eyeImage ? eyeImage : image);
   let lastField = null;
   let full = false;
 
-  /** 場景裡出現的素材：主角排最前面，手上拿的也算 */
-  function sceneIds() {
-    const ids = [asset.id];
+  /** 場景裡出現的素材與名牌：主角排最前面，手上拿的也算 */
+  function sceneItems() {
+    const out = [];
+    const add = (assetId, as) => {
+      if (!getAsset(assetId)) return;
+      const name = (as || '').trim();
+      if (!out.some((x) => x.assetId === assetId && x.as === name)) out.push({ assetId, as: name });
+    };
     project.scene.objects.forEach((o) => {
-      ids.push(o.assetId);
-      Object.values(o.held || {}).forEach((h) => h && ids.push(h.assetId));
+      add(o.assetId, o.as);
+      Object.values(o.held || {}).forEach((h) => h && add(h.assetId, h.as));
     });
-    return [...new Set(ids)].filter((id) => getAsset(id));
+    if (!out.some((x) => x.assetId === asset.id)) add(asset.id, '');
+    // 同一種素材已經有名牌時，沒填名牌的那一筆就不重複列
+    return out
+      .filter((x) => x.as || !out.some((y) => y.assetId === x.assetId && y.as))
+      .sort((a, b) => (b.assetId === asset.id) - (a.assetId === asset.id));
+  }
+
+  const sceneIds = () => [...new Set(sceneItems().map((x) => x.assetId))];
+
+  function nameChips() {
+    const chip = (text, cls) => `<button type="button" class="chip ${cls}" data-insert="${esc(text)}">${esc(text)}</button>`;
+    return sceneItems().map((x) => {
+      const name = getAsset(x.assetId).name;
+      return x.as ? `<span class="pair">${chip(name, 'name')}${chip(x.as, 'as')}</span>` : chip(name, 'name');
+    }).join('');
   }
 
   function chips() {
@@ -35,8 +58,13 @@ export function createWrite(stage, { el, go }) {
     el.innerHTML = `
       <div class="write">
         <div class="write-left">
-          <a class="shot" href="#/a/${asset.id}/scene" aria-label="想像"><img src="${image}" alt="${esc(project.title || asset.name)}"></a>
-          <div class="chips" aria-label="物件">${sceneIds().map((id) => `<button type="button" class="chip name" data-insert="${esc(getAsset(id).name)}">${esc(getAsset(id).name)}</button>`).join('')}</div>
+          <a class="shot" href="#/a/${asset.id}/scene" aria-label="想像"><img src="${shown()}" alt="${esc(project.title || asset.name)}"></a>
+          ${eyeImage ? `
+          <div class="views" role="radiogroup" aria-label="視角">
+            <button type="button" role="radio" aria-checked="${view === 'main'}" aria-label="全景" title="全景" data-view="main"><img src="${image}" alt=""></button>
+            <button type="button" role="radio" aria-checked="${view === 'eye'}" aria-label="${esc(eyeName)}的視角" title="${esc(eyeName)}的視角" data-view="eye"><img src="${eyeImage}" alt=""></button>
+          </div>` : ''}
+          <div class="chips" aria-label="物件">${nameChips()}</div>
           ${list.length ? `<div class="chips" aria-label="紀錄">${list.map((t) => `<button type="button" class="chip" data-insert="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
         </div>
         <div class="write-right">
@@ -81,6 +109,14 @@ export function createWrite(stage, { el, go }) {
     const b = ev.target.closest('button');
     if (!b) return;
     const d = b.dataset;
+    if (d.view) {
+      view = d.view;
+      project.view = view;
+      store.save();
+      el.querySelector('.shot img').src = shown();
+      el.querySelectorAll('.views button').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.view === view)));
+      return;
+    }
     if (d.insert) {
       const field = el.querySelector(lastField === 'title' ? '.title-input' : '.text-input');
       insert(field, d.insert);
@@ -102,7 +138,7 @@ export function createWrite(stage, { el, go }) {
       title: project.title.trim(),
       text: project.text.trim(),
       scene: JSON.parse(JSON.stringify(project.scene)),
-      thumb: image,
+      thumb: shown(),
       updatedAt: Date.now(),
     });
     if (!store.save()) {
@@ -121,6 +157,10 @@ export function createWrite(stage, { el, go }) {
       project = store.project(a.id);
       if (!project.scene) project.scene = newScene(a.id, project.pose);
       image = captureScene(stage, project.scene, 960);
+      const from = project.scene.objects.find((o) => o.uid === project.scene.eye && canPeek(o));
+      eyeImage = from ? captureScene(stage, project.scene, 960, { eye: from.uid }) : '';
+      eyeName = from ? from.as || getAsset(from.assetId).name : '';
+      view = eyeImage && project.view === 'eye' ? 'eye' : 'main';
       full = false;
       lastField = 'text';
       render();
