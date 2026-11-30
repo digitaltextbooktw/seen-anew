@@ -1,4 +1,4 @@
-import { G, box, cyl, ball, torus, cap, extrude, rings, rod, put, add } from './kit.js';
+import { G, box, cyl, ball, torus, cap, extrude, rings, rod, tube, put, add } from './kit.js';
 
 const PI = Math.PI;
 
@@ -79,16 +79,42 @@ export function cottonCandy() {
 
 export function bokChoy() {
   const g = G();
-  const stalk = '#eef3df';
-  add(g, put(ball(0.17, stalk, 1), 0, 0.12, 0, 0, 0, 0, 1.2, 0.8, 0.9));
-  [-2, -1, 0, 1, 2].forEach((i) => {
+  const stalk = '#e0eac5';
+  // Each petiole grows from the same compact base; leaves wrap around the heart.
+  add(g, put(ball(0.13, stalk, 1), 0, 0.105, 0, 0, 0, 0, 1, 0.8, 1));
+  const leaves = [
+    [0.15, 1, 0.38, '#477b3f'], [1.48, 0.92, 0.43, '#548947'],
+    [2.72, 1.02, 0.35, '#42763b'], [4.02, 0.94, 0.42, '#508542'],
+    [5.24, 0.88, 0.46, '#5d9149'],
+    [0.85, 0.91, 0.12, '#709f51'], [3.65, 0.98, 0.09, '#659649'],
+  ];
+  leaves.forEach(([angle, scale, lean, green]) => {
     const s = G();
-    add(s,
-      put(cyl(0.06, 0.11, 0.6, stalk, 6), 0, 0.3, 0, 0, 0, 0, 1, 1, 0.6),
-      put(ball(0.26, i % 2 ? '#54834a' : '#6a9653', 1), 0, 0.86, 0, 0, 0, 0, 1, 1.5, 0.3),
-      rod([0,0.62,0.055], [0,1.1,0.055], 0.015, '#a0b975', 0.006),
-    );
-    put(s, i * 0.07, 0.06, (i % 2 ? 0.07 : -0.03), 0, 0, -i * 0.26);
+    const stem = rings([[0,0,0], [0.03,0.085,0.057], [0.14,0.105,0.06],
+      [0.32,0.077,0.042], [0.49,0.045,0.025], [0.61,0.02,0.014], [0.64,0,0]], stalk, 8);
+    const leaf = rings([[0.43,0,0], [0.51,0.09,0.018], [0.64,0.185,0.027],
+      [0.81,0.25,0.033], [0.96,0.235,0.03], [1.08,0.17,0.022],
+      [1.16,0.085,0.013], [1.19,0,0]], green, 12);
+    // Bend the entire blade and petiole together, with a shallow cupped leaf surface.
+    const bend = y => lean * y * y;
+    for (const part of [stem, leaf]) {
+      const p = part.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i);
+        p.setZ(i, p.getZ(i) + bend(y) + (part === leaf ? x * x * 0.8 : 0));
+      }
+      p.needsUpdate = true;
+      part.geometry.computeVertexNormals();
+    }
+    add(s, stem, leaf);
+    const veinPoint = (x, y) => [x, y, bend(y) + x * x * 0.8 + 0.034];
+    add(s, tube([veinPoint(0,0.45), veinPoint(0,0.66), veinPoint(0,0.87), veinPoint(0,1.1)], 0.009, '#a6bf78'));
+    for (const y of [0.65, 0.8]) {
+      for (const side of [-1, 1]) {
+        add(s, rod(veinPoint(0,y), veinPoint(side * 0.17,y + 0.105), 0.004, '#87ab60', 0.002));
+      }
+    }
+    put(s, Math.sin(angle) * 0.025, 0.035, Math.cos(angle) * 0.025, 0, angle, 0, scale);
     g.add(s);
   });
   return g;
