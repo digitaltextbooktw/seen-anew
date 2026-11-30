@@ -118,7 +118,9 @@ function route() {
   }
 
   const ctrl = controllers[mode];
-  const stay = mode === 'observe' && current && current.ctrl === observe && current.asset === asset;
+  // 同一個素材換觀察角度、作品桌面打開／收回作品時，畫面不重建
+  const stay = current && current.ctrl === ctrl
+    && ((mode === 'observe' && current.asset === asset) || mode === 'works');
   if (current && !stay) current.ctrl.leave();
 
   document.body.dataset.mode = mode;

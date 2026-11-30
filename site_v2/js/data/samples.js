@@ -22,7 +22,7 @@ export function samples() {
       sample: true,
       assetId: 'broccoli',
       title: '廚房伐木場',
-      text: '媽媽切花椰菜，就像伐木工在砍一棵大樹。刀子一落下，整棵樹從樹幹上分開，慢慢倒下來。廚房裡的森林，今天晚上又少了一棵。',
+      text: '媽媽切花椰菜，就像伐木工在砍一棵大樹。刀子一落下，整棵樹從樹幹上分開，慢慢倒下來。',
       scene: {
         bg: 'day',
         light: 1,
@@ -71,6 +71,66 @@ export function samples() {
           box(9, 2.6, 3.2, 0.45, 0.55),
           box(10, 4.6, 3.5, 0.4, 0.25),
           obj('s-c-cat', 'cat', { x: 0, z: 0.6, rotY: 0.25, scale: 2, pose: 'walk', as: '霸王' }),
+        ],
+      },
+    },
+
+    /* 以下三件取自課文〈童年‧夏日‧棉花糖〉（陳幸蕙），內文照錄課文 */
+    {
+      id: 'sample-d',
+      sample: true,
+      assetId: 'bicycle',
+      title: '腳踏車上的工廠',
+      text: '其實，做棉花糖的機器，出人意料的簡單。一塊長形呈帶狀的鋁製薄片，圍繞成圓形劇場的形狀，再加上透明的防風玻璃板和必要的零件，一座被安置在腳踏車後座的小型流動工廠，就算是配備齊全了。',
+      scene: {
+        bg: 'day',
+        light: 1,
+        objects: [
+          obj('s-d-bike', 'bicycle', { x: 0, z: 0, rotY: 0.35, scale: 1.4 }),
+          // 工廠擺在後座架正上方，截圖時會落到架子上
+          obj('s-d-factory', 'factory', { x: -1.43, z: 0.52, rotY: 0.35, scale: 0.16 }),
+        ],
+      },
+    },
+    {
+      id: 'sample-e',
+      sample: true,
+      assetId: 'cottoncandy',
+      title: '停在人間的雲',
+      text: '一根一根新鮮潔白的棉花糖，不，一朵一朵柔軟甜蜜的祥雲，不徘徊在山巔，不流浪在天上，卻只戀戀不捨的停駐在人間，停駐在巷底，停駐在每一個快樂的男孩、女孩的手中，為綠蔭深濃的小巷，增添了幾分生動的童話氣息。',
+      scene: {
+        bg: 'day',
+        light: 1,
+        objects: [
+          obj('s-e-tree', 'tree', { x: 0.5, z: -3, scale: 1.1 }),
+          // 棉花糖放大到比小孩的頭還大，像從天上摘下來的雲
+          ...[[-2.8, 0.8, 0.4, 1.7], [0, 1.6, 0, 2.0], [2.8, 0.6, -0.4, 1.5]].map(([x, z, rotY, s], i) => obj(`s-e-kid${i + 1}`, 'kid', {
+            x, z, rotY, scale: 0.6, pose: 'stand',
+            held: { r: { assetId: 'cottoncandy', pose: null, scale: s, rotY: 0.4, stickers: [], as: '雲' } },
+          })),
+        ],
+      },
+    },
+    {
+      id: 'sample-f',
+      sample: true,
+      assetId: 'crown',
+      title: '巷子裡的君王',
+      text: '清寂的午後或晴朗的早晨，當賣棉花糖的老人，悠閒的騎著腳踏車進入巷口，手裡的響鈴一搖，沙啞的嗓音一揚：「賣棉花糖唷——」成群的孩子便著了魔似的，紛紛推開自家紗門衝出，緊跟在老人身後，喜孜孜的簇擁著他，像簇擁一位君王，直到把他送到巷底那涼涼翠翠的鳳凰樹下為止。',
+      scene: {
+        bg: 'day',
+        light: 1,
+        objects: [
+          obj('s-f-tree', 'tree', { x: 4.2, z: -2.5, scale: 1.1 }),
+          obj('s-f-bike', 'bicycle', { x: 1.2, z: -0.6, rotY: 0.1, scale: 0.62 }),
+          obj('s-f-factory', 'factory', { x: 0.53, z: -0.53, rotY: 0.1, scale: 0.075 }),
+          obj('s-f-man', 'person', {
+            x: 1.0, z: 0.6, rotY: 1.35, scale: 0.55, pose: 'walk', as: '君王',
+            held: { r: { assetId: 'crown', pose: null, scale: 1, rotY: 0, stickers: [], as: '' } },
+          }),
+          obj('s-f-kid1', 'kid', { x: -1.3, z: 1.2, rotY: 1.3, scale: 0.55, pose: 'run' }),
+          obj('s-f-kid2', 'kid', { x: -2.6, z: 0.2, rotY: 1.3, scale: 0.55, pose: 'run' }),
+          obj('s-f-kid3', 'kid', { x: -3.6, z: 1.6, rotY: 1.3, scale: 0.55, pose: 'run' }),
         ],
       },
     },

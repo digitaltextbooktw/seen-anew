@@ -102,7 +102,12 @@ function human(o, poseId, opts = {}) {
     Object.assign(joints, { [k + 'Hip']: hip, [k + 'Knee']: knee, [k + 'Sh']: sh, [k + 'El']: el });
   });
 
-  root.userData = { joints, hands, feet };
+  // 戴在頭上的東西（王冠）放這裡：r 是帽圈要對齊的頭圍半徑
+  const head = put(G(), 0, o.th + o.head * 1.6, 0);
+  head.userData.r = o.head * 0.95;
+  body.add(head);
+
+  root.userData = { joints, hands, feet, head };
 
   return root;
 }

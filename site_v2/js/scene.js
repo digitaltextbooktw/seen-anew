@@ -400,10 +400,10 @@ export function captureScene(stage, data, maxW = 1280, { eye } = {}) {
   const bg = stage.scene.background.clone();
   stage.pitched();
   world.load(stage, data);
+  world.settle(); // 範例只寫了 x、z，疊在別的東西上的高度在這裡算
   const from = eye ? world.nodes.get(eye) : null;
   if (from) {
     // 從這個物件的位置看出去，自己不入鏡
-    world.settle();
     world.aimEye(stage, from);
     from.wrap.visible = false;
     from.shadow.visible = false;

@@ -25,6 +25,7 @@ const UP = Math.PI / 2;
  * grip：可以被人拿著。at 是握點（素材 build 的原始座標），rot 是放進手裡的旋轉；
  *       預設把素材的 +y 對到手背方向，前臂平舉時物件就是直立的。
  *       sided 表示物件有左右方向，換到另一隻手時要鏡射
+ *       wear: 'head' 表示「拿」的時候改成戴在頭上；band 是帽圈半徑占物件外框半徑的比例
  * hands：有手，可以拿東西、可以擺四肢
  */
 export const ASSETS = [
@@ -65,7 +66,7 @@ export const ASSETS = [
   { id: 'phone', name: '手機', cat: 'daily', size: 0.32, build: phone, grip: { at: [0, 0.25, 0], rot: [UP + 0.14, 0, 0] } },
   { id: 'bokchoy', name: '青菜', cat: 'food', size: 0.6, build: bokChoy, grip: { at: [0, 0.12, 0] } },
   { id: 'school', name: '學校', cat: 'outdoor', size: 3.6, build: school },
-  { id: 'crown', name: '王冠', cat: 'daily', size: 0.5, build: crown, grip: {} },
+  { id: 'crown', name: '王冠', cat: 'daily', size: 0.5, build: crown, grip: { wear: 'head', band: 0.9 } },
   { id: 'bowl', name: '鐵碗', cat: 'daily', size: 0.5, build: bowl, grip: { at: [0, 0.035, 0] } },
   { id: 'laptop', name: '電腦', cat: 'daily', size: 0.7, build: laptop, grip: {} },
   { id: 'factory', name: '工廠', cat: 'outdoor', size: 3.2, build: factory },
@@ -88,7 +89,10 @@ const _center = new THREE.Vector3();
 export function buildAsset(id, pose, opts = {}) {
   const asset = byId.get(id);
   const p = asset.poses && asset.poses.some((x) => x.id === pose) ? pose : defaultPose(asset);
-  const model = asset.build(p, opts);
+  const worn = (h) => { const a = h && byId.get(h.assetId); return !!(a && a.grip && a.grip.wear); };
+  // 戴在頭上的東西不算手上拿著，手臂不用抬起來
+  const inHand = opts.held && Object.fromEntries(Object.entries(opts.held).filter(([, h]) => !worn(h)));
+  const model = asset.build(p, { ...opts, held: inHand });
   model.updateMatrixWorld(true);
   _box.setFromObject(model);
   _box.getSize(_size);
@@ -105,7 +109,7 @@ export function buildAsset(id, pose, opts = {}) {
   model.position.set(-_center.x * s, -_box.min.y * s, -_center.z * s);
   const g = new THREE.Group();
   g.add(model);
-  const { joints, hands, feet } = model.userData;
+  const { joints, hands, feet, head } = model.userData;
   g.userData = { assetId: id, pose: p, h: _size.y * s, r: (Math.max(_size.x, _size.z) * s) / 2, joints, hands, feet, held: {} };
   if (hands && opts.held) {
     ['l', 'r'].forEach((k) => {
@@ -113,6 +117,15 @@ export function buildAsset(id, pose, opts = {}) {
       const ha = h && byId.get(h.assetId);
       if (!ha || !ha.grip) return;
       const item = buildAsset(ha.id, h.pose);
+      if (ha.grip.wear === 'head' && head) {
+        // 帽圈對齊頭圍，物件底部落在額頭上方
+        const holder = new THREE.Group();
+        holder.scale.setScalar(head.userData.r / (item.userData.r * (ha.grip.band || 1)));
+        holder.add(item);
+        head.add(holder);
+        g.userData.held[k] = item;
+        return;
+      }
       // 握點從原始座標換到正規化後的座標，再把它對到手心
       const inner = item.children[0];
       const at = ha.grip.at || [0, 0, 0];
