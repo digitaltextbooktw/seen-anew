@@ -7,6 +7,7 @@ import { bus, car, motorcycle } from './vehicles.js';
 import { chair, table, lamp, sofa } from './furniture.js';
 import { cat, dog, fish, bird } from './animals.js';
 import { person, kid } from './people.js';
+import { convenienceStore, bubbleTea, corn, waterBottle, ballpointPen, rabbit } from './additions.js';
 
 export const CATEGORIES = [
   { id: 'food', name: '食物' },
@@ -29,6 +30,12 @@ const UP = Math.PI / 2;
  * hands：有手，可以拿東西、可以擺四肢
  */
 export const ASSETS = [
+  { id: 'conveniencestore', name: '便利商店', cat: 'outdoor', size: 3.6, build: convenienceStore },
+  { id: 'bubbletea', name: '珍珠奶茶', cat: 'food', size: 0.55, build: bubbleTea, grip: { at: [0, 0.4, 0] } },
+  { id: 'corn', name: '玉米', cat: 'food', size: 0.65, build: corn, grip: { at: [0, 0.13, 0] } },
+  { id: 'waterbottle', name: '水壺', cat: 'daily', size: 0.6, build: waterBottle, grip: { at: [0, 0.5, 0] } },
+  { id: 'ballpointpen', name: '原子筆', cat: 'stationery', size: 0.65, build: ballpointPen, grip: { at: [0, -0.35, 0] } },
+  { id: 'rabbit', name: '兔子', cat: 'animal', size: 0.85, build: rabbit },
   { id: 'broccoli', name: '花椰菜', cat: 'food', size: 0.8, build: broccoli, grip: { at: [0, 0.2, 0] } },
   { id: 'cat', name: '貓', cat: 'animal', size: 1.0, build: cat, poses: [{ id: 'walk', name: '走' }, { id: 'sit', name: '坐' }, { id: 'loaf', name: '縮' }] },
   { id: 'pencil', name: '鉛筆', cat: 'stationery', size: 0.8, build: pencil, grip: { at: [-0.235, -0.186, 0], rot: [UP, 0, 0.9] } },

@@ -3,6 +3,7 @@ import { ASSETS, getAsset, buildAsset, defaultPose } from './models/index.js';
 import { BACKGROUNDS, STICKERS } from './data/prompts.js';
 import { store, uid, esc } from './store.js';
 import { thumb } from './thumbs.js';
+import { classroomBackdrop } from './models/classroom.js';
 import { ICON, STICKER_ICON } from './icons.js';
 
 const BASE = 2.1;
@@ -182,6 +183,7 @@ function createWorld() {
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, 0, 52); // 遠端邊緣在 z = -8，形成地平線
   root.add(ground, shadows, objects);
+  let classroom = null;
   const nodes = new Map();
   const _fit = new THREE.Box3();
   let light = 1;
@@ -399,6 +401,11 @@ function createWorld() {
 
   function look(stage, data) {
     const bg = BACKGROUNDS.find((b) => b.id === data.bg) || BACKGROUNDS[0];
+    if (bg.decor === 'classroom' && !classroom) {
+      classroom = classroomBackdrop();
+      root.add(classroom);
+    }
+    if (classroom) classroom.visible = bg.decor === 'classroom';
     light = data.light;
     const f = 0.3 + 0.7 * light;
     stage.scene.background.set(bg.sky).multiplyScalar(f);

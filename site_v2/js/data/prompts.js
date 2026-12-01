@@ -28,9 +28,9 @@ export const LINK_HINTS = {
     '像哪一種交通工具…',
     '像哪一種職業…',
     '像家裡的哪一樣東西…',
+    '像哪一種建築…',
     '像城市裡的什麼…',
     '像什麼樣的人…',
-    '像家裡的哪一樣東西…',
   ],
 };
 
@@ -44,7 +44,8 @@ export const STEPS = [
 export const BACKGROUNDS = [
   { id: 'white', name: '空白', sky: '#ffffff', ground: '#f3f3f3' },
   { id: 'day', name: '白天', sky: '#d9ebf7', ground: '#f1eee4' },
-  { id: 'dusk', name: '黃昏', sky: '#f7cfa6', ground: '#dba882' },
+  // Keep the saved background ID so existing scenes use the replacement too.
+  { id: 'dusk', name: '教室', sky: '#eee9dc', ground: '#d3c6af', decor: 'classroom' },
   { id: 'grass', name: '草地', sky: '#e4f1f7', ground: '#9bc67a' },
   { id: 'night', name: '夜晚', sky: '#20242e', ground: '#343a46' },
 ];
