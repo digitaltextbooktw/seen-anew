@@ -237,31 +237,117 @@ function createWorld() {
   const _from = new THREE.Vector3();
   const DOWN_DIR = new THREE.Vector3(0, -1, 0);
 
+  /* 容器（杯子、碗）：開口放得下的東西可以放進去，不管兩者的排序。
+     內部的形狀照實際模型算，東西會落在容器底部，杯壁擋住下半身。 */
+  const _inv = new THREE.Matrix4();
+  const _rel = new THREE.Matrix4();
+  const _v = new THREE.Vector3();
+
+  /** 物件離中心軸最遠的那一點有多遠（照實際的頂點算，方形的角也算進去） */
+  function footprint(n) {
+    const m = n.model;
+    if (m.userData.reach === undefined) {
+      n.wrap.updateMatrixWorld(true);
+      _inv.copy(m.matrixWorld).invert();
+      let reach = 0;
+      m.traverse((o) => {
+        const pos = o.isMesh && o.geometry.attributes.position;
+        if (!pos) return;
+        _rel.multiplyMatrices(_inv, o.matrixWorld);
+        for (let i = 0; i < pos.count; i++) {
+          _v.fromBufferAttribute(pos, i).applyMatrix4(_rel);
+          reach = Math.max(reach, Math.hypot(_v.x, _v.z));
+        }
+      });
+      m.userData.reach = reach;
+    }
+    return m.userData.reach * n.wrap.scale.x;
+  }
+  function opening(n) {
+    const a = getAsset(n.data.assetId);
+    return a.inside && !n.data.q ? a.inside.r * n.model.children[0].scale.x * n.wrap.scale.x : 0;
+  }
+  /** d 放得進 n 裡面 */
+  function fits(d, n) {
+    const m = nodes.get(d.uid);
+    return !!m && m !== n && footprint(m) <= opening(n);
+  }
+
   /** 可以讓這個物件放上去的模型 */
   function supports(d) {
     const r = rank(d);
+    const me = nodes.get(d.uid);
     const out = [];
-    nodes.forEach((n) => { if (n.data !== d && rank(n.data) > r) out.push(n.model); });
+    nodes.forEach((n) => {
+      if (n.data === d) return;
+      // 放得進我裡面的東西不能反過來墊高我
+      if (fits(d, n) || (rank(n.data) > r && !(me && fits(n.data, me)))) out.push(n.model);
+    });
     return out;
   }
 
-  /** 這個物件正下方最高的表面高度 */
+  /** 模型裡某個零件屬於哪個物件 */
+  function ownerOf(obj) {
+    while (obj && !obj.userData.uid) obj = obj.parent;
+    return obj ? nodes.get(obj.userData.uid) : null;
+  }
+
+  /** 容器開口的中心（世界座標，高度在杯緣） */
+  function mouth(n) {
+    n.wrap.updateMatrixWorld(true);
+    return n.model.children[0].localToWorld(new THREE.Vector3(0, getAsset(n.data.assetId).inside.top, 0));
+  }
+
+  /** 指到容器的上半部：放進容器，整個物件留在開口內。回傳要放的位置，不放進去就回傳 null */
+  function into(d, obj, p) {
+    const n = ownerOf(obj);
+    if (!n || !fits(d, n)) return null;
+    const c = mouth(n);
+    const base = n.wrap.position.y;
+    if (p.y < base + (c.y - base) * 0.4) return null;
+    const room = Math.max(0, opening(n) - footprint(nodes.get(d.uid)));
+    const dx = p.x - c.x;
+    const dz = p.z - c.z;
+    const k = Math.min(1, room / (Math.hypot(dx, dz) || 1));
+    return c.set(c.x + dx * k, c.y, c.z + dz * k);
+  }
+
+  const FLOAT = 0.5; // 浮在液面上的東西，有多少比例的高度泡在液體裡
+
+  /** 這個物件正下方最高的表面高度。
+      容器：放不進開口的東西架在杯緣上（杯子、碗都一樣）；
+      放得進的碰到液面就浮著、泡進一半，太深的就碰到底 */
   function restY(d) {
     const under = supports(d);
     if (!under.length) return 0;
     down.set(_from.set(d.x, 60, d.z), DOWN_DIR);
-    const hit = down.intersectObjects(under, true)[0];
-    return hit ? Math.max(0, Math.round(hit.point.y * 1000) / 1000) : 0;
+    const hits = down.intersectObjects(under, true);
+    const solid = hits.find((h) => !h.object.userData.liquid);
+    let y = solid ? solid.point.y : 0;
+    const first = hits[0];
+    const c = first && ownerOf(first.object);
+    const m = c && opening(c) ? mouth(c) : null;
+    // 只管開口範圍內（含杯緣）；指在把手上就照一般表面處理
+    if (m && Math.hypot(d.x - m.x, d.z - m.z) <= opening(c) * 1.15) {
+      const me = nodes.get(d.uid);
+      if (!fits(d, c)) y = Math.max(y, m.y);
+      else if (first.object.userData.liquid && me) y = Math.max(y, first.point.y - me.model.userData.h * me.wrap.scale.x * FLOAT);
+    }
+    return Math.max(0, Math.round(y * 1000) / 1000);
   }
 
-  /** 全部重新落定：底下的東西被移走或縮小時，上面的跟著落下 */
+  /** 全部重新落定：底下的東西被移走或縮小時，上面的跟著落下。
+      容器可能比裡面的東西排序低，所以跑兩輪，容器先落定、裡面的再跟上 */
   function settle() {
-    [...nodes.values()].sort((a, b) => rank(b.data) - rank(a.data)).forEach((n) => {
-      n.wrap.updateMatrixWorld(true);
-      n.data.y = restY(n.data);
-      refresh(n);
-      n.wrap.updateMatrixWorld(true);
-    });
+    const order = [...nodes.values()].sort((a, b) => rank(b.data) - rank(a.data));
+    for (let i = 0; i < 2; i++) {
+      order.forEach((n) => {
+        n.wrap.updateMatrixWorld(true);
+        n.data.y = restY(n.data);
+        refresh(n);
+        n.wrap.updateMatrixWorld(true);
+      });
+    }
   }
 
   function setModel(node) {
@@ -371,7 +457,7 @@ function createWorld() {
     stage.eye.updateMatrixWorld();
   }
 
-  return { root, objects, nodes, addNode, setModel, refresh, load, look, clear, buildSticker, applySticker, supports, restY, settle, aimEye };
+  return { root, objects, nodes, addNode, setModel, refresh, load, look, clear, buildSticker, applySticker, supports, into, restY, settle, aimEye };
 }
 
 const EYES = ['eyes', 'happy', 'angry', 'sad', 'sleepy'];
@@ -754,9 +840,13 @@ export function createSceneEditor(stage, { el, onChange }) {
       const hit = stage.raycaster.intersectObjects(world.supports(n.data), true)[0];
       let g = null;
       if (hit && hit.face) {
-        // 指到側面（桌腳、桌緣）時停在那個面的前方，不會穿到物件後面去
-        g = hit.point;
-        if (_up.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y <= 0.5) g.addScaledVector(_up.setY(0), 0.05);
+        // 指到放得下自己的容器上半部（杯口、碗口）就放進去；
+        // 指到其他側面（桌腳、桌緣）時停在那個面的前方，不會穿到物件後面去
+        g = world.into(n.data, hit.object, hit.point);
+        if (!g) {
+          g = hit.point;
+          if (_up.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y <= 0.5) g.addScaledVector(_up.setY(0), 0.05);
+        }
       } else {
         g = stage.raycaster.ray.intersectPlane(plane, _p);
       }
@@ -1066,7 +1156,7 @@ export function createSceneEditor(stage, { el, onChange }) {
       commit();
       return;
     }
-    if (d.open) { overlay = true; renderBar(); bar.querySelector('.sheet-item').focus(); return; }
+    if (d.open) { select(null); overlay = true; renderBar(); bar.querySelector('.sheet-item').focus(); return; }
     if (d.close) { overlay = false; renderBar(); return; }
     if (d.add) {
       if (bar.dataset.skip) return;
