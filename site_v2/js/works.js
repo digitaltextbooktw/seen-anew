@@ -289,7 +289,7 @@ export function createWorks(stage, { el, go }) {
       <p>${esc(w.text)}</p>
       <div class="work-actions">
         ${w.sample ? '' : '<button type="button" class="btn" data-act="edit">修改</button>'}
-        <button type="button" class="btn" data-act="download">下載圖片</button>
+        <button type="button" class="icon-btn" data-act="download" aria-label="下載圖片" title="下載圖片">${ICON.download}</button>
         ${w.sample ? '' : `<button type="button" class="btn${armed ? ' solid' : ''}" data-act="delete">${armed ? '確定刪除' : '刪除'}</button>`}
       </div>`;
   }

@@ -760,6 +760,8 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
 .viewer-panel h2 { font-size: var(--fs-title); line-height: 1.3; }
 .viewer-panel p { margin-top: 20px; line-height: 1.9; white-space: pre-wrap; }
 .work-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
+.work-actions .icon-btn { background: var(--tone); }
+.work-actions .icon-btn:hover { background: var(--tone-2); }
 
 .viewer-close { position: absolute; top: 12px; right: var(--pad); }
 

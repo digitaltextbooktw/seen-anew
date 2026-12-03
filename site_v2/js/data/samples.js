@@ -57,7 +57,7 @@ export function samples() {
       title: '紙箱城的霸王',
       text: '我家的貓走在紙箱堆裡，像霸王走在自己的城市，橫行霸道。每一棟大樓都只到牠的肚子，牠的尾巴一掃，整條街跟著搖晃。',
       scene: {
-        bg: 'dusk',
+        bg: 'white',
         light: 1,
         objects: [
           box(1, -5.2, -1.8, 0.6, 0.2),
