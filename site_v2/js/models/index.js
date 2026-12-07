@@ -9,6 +9,9 @@ import { cat, dog, fish, bird } from './animals.js';
 import { person, kid } from './people.js';
 import { convenienceStore, bubbleTea, corn, waterBottle, ballpointPen, rabbit } from './additions.js';
 
+import { softServe } from './icecream.js';
+import { cake, spoon, fork, chopsticks, rice, hospital, schoolbag } from './meal.js';
+
 export const CATEGORIES = [
   { id: 'food', name: '食物' },
   { id: 'stationery', name: '文具' },
@@ -30,6 +33,14 @@ const UP = Math.PI / 2;
  * hands：有手，可以拿東西、可以擺四肢
  */
 export const ASSETS = [
+  { id: 'softserve', name: '霜淇淋', cat: 'food', size: 0.65, build: softServe, grip: { at: [0, 0.32, 0] } },
+  { id: 'cake', name: '蛋糕', cat: 'food', size: 0.5, build: cake, grip: { at: [0, 0.05, 0] } },
+  { id: 'rice', name: '白飯', cat: 'food', size: 0.45, build: rice, grip: { at: [0, 0.04, 0] } },
+  { id: 'spoon', name: '湯匙', cat: 'daily', size: 0.5, build: spoon, grip: { at: [0, 0, 0], rot: [UP, 0, 0.5] } },
+  { id: 'chopsticks', name: '筷子', cat: 'daily', size: 0.6, build: chopsticks, grip: { at: [0, 0, 0], rot: [UP, 0, 0.5] } },
+  { id: 'fork', name: '叉子', cat: 'daily', size: 0.5, build: fork, grip: { at: [0, 0, 0], rot: [UP, 0, 0.5] } },
+  { id: 'schoolbag', name: '書包', cat: 'daily', size: 0.9, build: schoolbag, grip: { at: [0, 1.13, -0.04] } },
+  { id: 'hospital', name: '醫院', cat: 'outdoor', size: 3.8, build: hospital },
   { id: 'conveniencestore', name: '便利商店', cat: 'outdoor', size: 3.6, build: convenienceStore },
   { id: 'bubbletea', name: '珍珠奶茶', cat: 'food', size: 0.55, build: bubbleTea, grip: { at: [0, 0.4, 0] } },
   { id: 'corn', name: '玉米', cat: 'food', size: 0.65, build: corn, grip: { at: [0, 0.13, 0] } },
@@ -56,7 +67,7 @@ export const ASSETS = [
   { id: 'kid', name: '小孩', cat: 'people', size: 1.4, build: kid, poses: [{ id: 'stand', name: '站' }, { id: 'run', name: '跑' }], hands: true },
   { id: 'sponge', name: '菜瓜布', cat: 'daily', size: 0.45, build: sponge, grip: {} },
   { id: 'apple', name: '蘋果', cat: 'food', size: 0.45, build: apple, grip: { at: [0, 0.1, 0] } },
-  { id: 'bird', name: '鳥', cat: 'animal', size: 0.5, build: bird },
+  { id: 'bird', name: '鴿子', cat: 'animal', size: 0.5, build: bird },
   { id: 'book', name: '書', cat: 'stationery', size: 0.55, build: book, grip: { at: [0, 0.15, 0] }, poses: [{ id: 'closed', name: '闔上' }, { id: 'open', name: '打開' }] },
   { id: 'tree', name: '大樹', cat: 'outdoor', size: 3.0, build: tree },
   { id: 'ruler', name: '尺', cat: 'stationery', size: 0.9, build: ruler, grip: { at: [-0.8, 0, 0], rot: [UP - 1, 0, 0], sided: true } },
