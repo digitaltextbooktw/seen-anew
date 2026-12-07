@@ -5,6 +5,10 @@ import { store, uid, esc } from './store.js';
 import { thumb } from './thumbs.js';
 import { ICON } from './icons.js';
 import { shadowMaterial, fillShadow, castOnFloor } from './shadow.js';
+import { segment, createRecognizer, speechSupported } from './speech.js';
+
+/** 觀察步驟一次問一句：把各角度的問句攤平成一列，回答直接記到那一句的角度 */
+const QS = ANGLES.flatMap((a) => a.asks.map((ask) => ({ angle: a, ask })));
 
 const SHADOW = new THREE.Color('#ededed');
 const shadowMat = shadowMaterial(SHADOW.clone());
@@ -24,7 +28,8 @@ const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 /** 環狀畫面裡物件的位置與大小；素材庫的點選動畫以這裡為終點 */
 export function ringPose(stage) {
   const narrow = stage.W < 760;
-  return { x: 0, y: narrow ? 0.6 : 0.1, size: narrow ? 2.1 : 3.2 };
+  // 物件往上放一點，下方留給說話的輸入列和還沒分類的句子
+  return { x: 0, y: narrow ? 0.9 : 0.55, size: narrow ? 2.1 : 3.0 };
 }
 
 const angleOf = (id) => ANGLES.find((a) => a.id === id);
@@ -51,6 +56,7 @@ export function createObserve(stage, { el, go }) {
   // source 是上次選的切換鈕；換到沒有這個鈕的角度，就用該角度的第一句
   const askOf = (a) => a.asks.find((x) => x.id === source) || a.asks[0];
   const noteSource = () => askOf(angleOf(angle)).id;
+  let lastT = 0;
   let hint = null; // 聯想提示：{ note, i }，把「像…」換成第 i 句問句
   let model = null;
   let zoom = 1;
@@ -112,7 +118,7 @@ export function createObserve(stage, { el, go }) {
     const c = stage.toScreen(target.x, target.y, 0);
     const e = easeOut(open);
     const rx = (narrow ? stage.W * 0.36 : Math.min(stage.W * 0.34, 480)) * e;
-    const ry = (narrow ? stage.H * 0.25 : Math.min(stage.H * 0.3, 290)) * e;
+    const ry = (narrow ? stage.H * 0.21 : Math.min(stage.H * 0.26, 250)) * e;
     ringEl.style.opacity = Math.min(open * 2, 1);
     nodes.forEach((n, i) => {
       const a = phase - (1 - e) * 1.4 + (i * Math.PI * 2) / nodes.length;
@@ -137,6 +143,122 @@ export function createObserve(stage, { el, go }) {
           return `<a class="node${n ? ' has' : ''}${dim ? ' dim' : ''}" href="${href}">${a.name}${n ? `<span class="num">${n}</span>` : ''}</a>`;
         }).join('')}
       </nav>`;
+  }
+
+  /* ---------- 一問一答：一次一句問句，說出來或打字回答 ---------- */
+
+  const asking = () => step === 'observe' && !angle;
+  let qi = 0; // 現在問到第幾句
+  let draft = ''; // 這一句還沒送出的回答
+  const answersOf = (q, id = asset.id) => store.notes(id).filter((n) => n.angle === q.angle.id && n.source === q.ask.id);
+
+  /** 回答切成句子，記到這一句問句的角度和子項 */
+  function commit(text, q, assetId, via) {
+    const added = segment(text).map((t) => ({ id: uid(), angle: q.angle.id, text: t, source: q.ask.id, via, links: [] }));
+    if (!added.length) return;
+    store.notes(assetId).push(...added);
+    store.save();
+  }
+
+  // 收音時說的話先全部留在輸入框，想到一半停下來，話不會被切走
+  const PAUSE = 2500; // 停這麼久再開口，才算換一句
+  let spoken = '';
+  let lastHeard = 0;
+  let midway = false; // 這一段話已經開始
+  let after = null; // 收音停止後要做的事：{ q, assetId, to, resume }
+
+  function showSpoken(text) {
+    const ta = el.querySelector('.say textarea');
+    if (!ta) return;
+    ta.value = text;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, 168)}px`;
+    ta.scrollTop = ta.scrollHeight;
+  }
+
+  function hear() {
+    if (!midway && spoken && Date.now() - lastHeard > PAUSE) spoken += '，';
+    midway = true;
+  }
+
+  const rec = createRecognizer({
+    onInterim(text) {
+      if (!rec.on) return;
+      if (text) hear();
+      showSpoken(spoken + text);
+    },
+    onFinal(text) {
+      hear();
+      spoken += text;
+      midway = false;
+      lastHeard = Date.now();
+      showSpoken(spoken);
+    },
+    onState(on) {
+      if (on) { if (root.visible && asking()) render(); return; }
+      // 按停止：說的話留在輸入框，可以改字；按下一題或離開：直接記下來
+      const job = after;
+      after = null;
+      midway = false;
+      if (job) {
+        commit(spoken, job.q, job.assetId, 'voice');
+        draft = '';
+        if (job.to != null) qi = job.to;
+      } else {
+        draft = spoken;
+      }
+      spoken = '';
+      if (root.visible && asking()) render();
+      // 換題時麥克風接著開，學生不用每一題都再按一次
+      if (job && job.resume && root.visible && asking()) listen();
+    },
+  });
+
+  function listen() {
+    spoken = draft;
+    midway = false;
+    rec.start();
+  }
+
+  /** 送出這一句的回答，換到第 to 句 */
+  function moveTo(to) {
+    const ta = el.querySelector('.say textarea');
+    if (rec.on) {
+      after = { q: QS[qi], assetId: asset.id, to, resume: true };
+      rec.stop();
+      return;
+    }
+    commit(ta ? ta.value : draft, QS[qi], asset.id, 'typed');
+    draft = '';
+    qi = to;
+    render();
+  }
+
+  function renderDock(poses) {
+    const q = QS[qi];
+    const said = answersOf(q);
+    const mic = speechSupported ? `
+        <button type="button" class="icon-btn${rec.on ? ' solid' : ''}" data-mic aria-pressed="${rec.on}" aria-label="${rec.on ? '停止' : '說'}" title="${rec.on ? '停止' : '說'}">${rec.on ? ICON.stop : ICON.mic}</button>` : '';
+    return `
+      <div class="dock">
+        ${poses}
+        <div class="ask">
+          <span class="ask-name">${q.angle.name}</span>
+          <p class="ask-q">${esc(q.ask.q)}</p>
+        </div>
+        ${said.length ? `<ul class="said">${said.map((n) => `
+          <li class="note-line">
+            <span class="note-text" contenteditable="plaintext-only" spellcheck="false" data-edit="${n.id}">${esc(n.text)}</span>
+            <button type="button" class="icon-btn ghost del" aria-label="刪除" title="刪除" data-del-note="${n.id}">${ICON.close}</button>
+          </li>`).join('')}</ul>` : ''}
+        <form class="say${rec.on ? ' live' : ''}" data-form="say">${mic}
+          <textarea name="text" rows="1" aria-label="${esc(q.ask.q)}"${rec.on ? ' readonly' : ''}></textarea>
+          <button type="submit" class="icon-btn solid" aria-label="下一題" title="下一題">${ICON.next}</button>
+        </form>
+        <nav class="dots" aria-label="問句">
+          ${QS.map((x, i) => `<button type="button" class="dot${i === qi ? ' on' : ''}${answersOf(x).length ? ' has' : ''}" data-q="${i}" aria-label="${esc(x.angle.name + '：' + x.ask.q)}"${i === qi ? ' aria-current="true"' : ''}></button>`).join('')}
+        </nav>
+      </div>`;
   }
 
   /* ---------- 聯想提示：按了才出現的類別問句 ---------- */
@@ -227,16 +349,33 @@ export function createObserve(stage, { el, go }) {
         }).join('')}
       </div>` : '';
 
-    el.dataset.view = angle ? 'focus' : 'ring';
-    el.innerHTML = (angle ? renderFocus(notes, project) : renderRing(notes)) + poses;
+    el.dataset.view = angle ? 'focus' : step === 'observe' ? 'ask' : 'ring';
+    // 重畫會移除正在編輯的句子，這時觸發的 focusout 不要拿舊字蓋掉剛改好的資料
+    quiet = true;
+    if (angle) el.innerHTML = renderFocus(notes, project) + poses;
+    else if (step === 'observe') el.innerHTML = renderDock(poses);
+    else el.innerHTML = renderRing(notes) + poses;
+    quiet = false;
+    if (asking()) showSpoken(rec.on ? spoken : draft);
     ringEl = el.querySelector('.ring');
     nodes = ringEl ? [...ringEl.children] : [];
-    placeRing(0);
+    placeRing(lastT);
   }
+  let quiet = false;
 
   /** 離開填寫畫面前，把還沒送出的文字存成紀錄 */
   function flush() {
-    if (!asset || !angle) return;
+    if (!asset) return;
+    // 輸入框裡還沒送出的回答記到現在這一句；還在收音就等停止後再記
+    if (rec.on) {
+      after = { q: QS[qi], assetId: asset.id, to: null, resume: false };
+      rec.stop();
+    } else {
+      const say = el.querySelector('.say textarea');
+      if (say) commit(say.value, QS[qi], asset.id, 'typed');
+      draft = '';
+    }
+    if (!angle) return;
     const ta = el.querySelector('.entry textarea');
     const text = ta ? ta.value.trim() : '';
     if (!text) return;
@@ -248,7 +387,9 @@ export function createObserve(stage, { el, go }) {
     ev.preventDefault();
     const f = ev.target;
     const notes = store.notes(asset.id);
-    if (f.dataset.form === 'note') {
+    if (f.dataset.form === 'say') {
+      moveTo((qi + 1) % QS.length);
+    } else if (f.dataset.form === 'note') {
       const text = f.text.value.trim();
       if (!text) return;
       notes.push({ id: uid(), angle, text, source: noteSource(), links: [] });
@@ -286,8 +427,13 @@ export function createObserve(stage, { el, go }) {
     const b = ev.target.closest('button');
     if (!b) return;
     const d = b.dataset;
-    const notes = store.notes(asset.id);
-    const project = store.project(asset.id);
+    if (d.q) { moveTo(Number(d.q)); return; }
+    if ('mic' in d) {
+      if (rec.on) { rec.stop(); return; }
+      draft = b.form.text.value.trim();
+      listen();
+      return;
+    }
     if (d.source) { setSource(d.source); return; }
     if (d.hint) { nextHint(d.hint); return; }
     if (d.pick) { project.pick = d.pick; store.save(); render(); return; }
@@ -310,7 +456,7 @@ export function createObserve(stage, { el, go }) {
 
   function onKey(ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
-      if (ev.target.matches('.entry textarea')) { ev.preventDefault(); ev.target.form.requestSubmit(); }
+      if (ev.target.matches('.entry textarea, .say textarea')) { ev.preventDefault(); ev.target.form.requestSubmit(); }
       if (ev.target.matches('.note-text')) { ev.preventDefault(); ev.target.blur(); }
     }
   }
@@ -323,7 +469,8 @@ export function createObserve(stage, { el, go }) {
 
   function onBlur(ev) {
     const t = ev.target;
-    if (!t.dataset || !t.dataset.edit) return;
+    if (quiet || !t.dataset) return;
+    if (!t.dataset.edit) return;
     const note = store.notes(asset.id).find((n) => n.id === t.dataset.edit);
     if (!note) return;
     const text = t.textContent.trim();
@@ -374,6 +521,7 @@ export function createObserve(stage, { el, go }) {
 
   return {
     update(dt, t) {
+      lastT = t;
       if (!touched && !stage.reduced) spin.rotation.y += dt * 0.25;
 
       const k = 1 - Math.exp(-dt * 9);
@@ -405,6 +553,9 @@ export function createObserve(stage, { el, go }) {
       angle = ang || null;
       if (!angle && !wasRing) open = stage.reduced ? 1 : 0;
       if (!same) {
+        // 從第一句還沒回答的問句開始
+        qi = Math.max(0, QS.findIndex((q) => !answersOf(q, a.id).length));
+        draft = '';
         zoom = 1;
         touched = false;
         tilt.rotation.x = 0.32;
