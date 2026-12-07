@@ -6,6 +6,7 @@ import { thumb } from './thumbs.js';
 import { classroomBackdrop } from './models/classroom.js';
 import { ICON, STICKER_ICON } from './icons.js';
 import { SUN, planarShadow, shadowMaterial, fillShadow } from './shadow.js';
+import { CHARACTER_EYES, eyeSvg, eyeScale, hiddenEyesFor, eyeIcon } from './data/eyes.js';
 
 const BASE = 2.1;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -69,29 +70,74 @@ function openEye(c, x, px, py, pr) {
   circle(c, x + px, py, pr, INK);
 }
 
+/* 角色眼睛：照 SVG 畫進貼紙（只認得 g、ellipse、path 和 rotate）。
+   同步畫完，截圖時不用等圖片載入。整張縮到貼紙中間 0.38 × 0.27 的範圍裡。 */
+const SVG_W = 0.38;
+const SVG_H = 0.27;
+
+function drawSvg(c, src, scale = 1) {
+  const svg = new DOMParser().parseFromString(src, 'image/svg+xml').documentElement;
+  const [, , W, H] = svg.getAttribute('viewBox').split(/[\s,]+/).map(Number);
+  const k = Math.min(SVG_W / W, SVG_H / H) * scale;
+  c.save();
+  c.scale(k, -k); // 貼紙的 y 朝上，SVG 的 y 朝下
+  c.translate(-W / 2, -H / 2);
+  const paint = (el, inherited) => {
+    const st = { ...inherited };
+    ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'].forEach((a) => {
+      if (el.hasAttribute(a)) st[a] = el.getAttribute(a);
+    });
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'g' || tag === 'svg') {
+      [...el.children].forEach((ch) => paint(ch, st));
+      return;
+    }
+    const n = (a) => Number(el.getAttribute(a) || 0);
+    let path;
+    if (tag === 'ellipse') {
+      path = new Path2D();
+      path.ellipse(n('cx'), n('cy'), n('rx'), n('ry'), 0, 0, Math.PI * 2);
+    } else if (tag === 'path') {
+      path = new Path2D(el.getAttribute('d'));
+    } else return;
+    c.save();
+    const r = /rotate\(\s*([-\d.]+)(?:[\s,]+([-\d.]+)[\s,]+([-\d.]+))?\s*\)/.exec(el.getAttribute('transform') || '');
+    if (r) {
+      const [ox, oy] = [Number(r[2] || 0), Number(r[3] || 0)];
+      c.translate(ox, oy);
+      c.rotate((Number(r[1]) * Math.PI) / 180);
+      c.translate(-ox, -oy);
+    }
+    if (st.fill !== 'none') {
+      c.fillStyle = st.fill || '#000';
+      c.fill(path);
+    }
+    if (st.stroke && st.stroke !== 'none') {
+      c.strokeStyle = st.stroke;
+      c.lineWidth = Number(st['stroke-width'] || 1);
+      c.lineCap = st['stroke-linecap'] || 'butt';
+      c.lineJoin = st['stroke-linejoin'] || 'miter';
+      c.stroke(path);
+    }
+    c.restore();
+  };
+  paint(svg, {});
+  c.restore();
+}
+
 function drawSticker(c, type) {
   c.lineCap = 'round';
   c.strokeStyle = INK;
+  // 開心和角色眼睛都照 data/eyes.js 的 SVG 畫；角色眼睛用自己的 id 當種類
+  const svg = eyeSvg(type);
+  if (svg) {
+    drawSvg(c, svg, eyeScale(type));
+    return;
+  }
   [-1, 1].forEach((s) => {
     const x = s * EYE_X;
     if (type === 'eyes') {
       openEye(c, x, 0.012, 0, 0.032);
-    } else if (type === 'happy') {
-      // 喜：睜大的眼睛，下緣被笑起來的臉頰往上推成弧線
-      openEye(c, x, 0, 0.022, 0.034);
-      circle(c, x + 0.013, 0.036, 0.011, '#ffffff');
-      c.save();
-      c.beginPath();
-      c.arc(x, 0, EYE_R, 0, Math.PI * 2);
-      c.clip();
-      c.globalCompositeOperation = 'destination-out';
-      circle(c, x, -0.11, 0.09, '#000');
-      c.globalCompositeOperation = 'source-over';
-      c.lineWidth = 0.02;
-      c.beginPath();
-      c.arc(x, -0.11, 0.09, 0, Math.PI * 2);
-      c.stroke();
-      c.restore();
     } else if (type === 'angry' || type === 'sad') {
       // 怒：眉毛往中間壓低；哀：眉毛往外側垂下
       const k = type === 'angry' ? 1 : -1;
@@ -482,7 +528,7 @@ function createWorld() {
   return { root, objects, nodes, addNode, setModel, refresh, load, look, clear, buildSticker, applySticker, supports, into, restY, settle, aimEye };
 }
 
-const EYES = ['eyes', 'happy', 'angry', 'sad', 'sleepy'];
+const EYES = ['eyes', 'happy', 'angry', 'sad', 'sleepy', ...CHARACTER_EYES.map((e) => e.id)];
 
 /** 人和動物本來就有臉，不再貼表情 */
 const hasFace = (a) => !!a && (a.cat === 'animal' || a.cat === 'people');
@@ -1040,7 +1086,7 @@ export function createSceneEditor(stage, { el, onChange }) {
       row = ['r', 'l'].filter((k) => held[k]).map((k) => item(held[k].assetId, `data-drop="${k}"`, true)).join('')
         + data.objects.filter((o) => o.uid !== n.data.uid && canHold(o)).map((o) => item(o.assetId, `data-take="${o.uid}"`, false)).join('');
     } else if (sub === 'sticker' && !hasFace(a)) {
-      row = STICKERS.map((s) => `<button type="button" class="sticker" aria-label="${s.name}" title="${s.name}" data-sticker="${s.id}">${STICKER_ICON[s.id]}</button>`).join('');
+      row = stickerRow(n);
     }
     gizmo.dataset.kind = isSticker ? 'sticker' : 'object';
     tools.innerHTML = `
@@ -1054,6 +1100,14 @@ export function createSceneEditor(stage, { el, onChange }) {
         <button type="button" class="icon-btn" aria-label="刪除" title="刪除" data-tool="delete">${ICON.trash}</button>
       </div>
       ${row ? `<div class="tool-row sub">${row}</div>` : ''}`;
+  }
+
+  /** 表情選項；名牌打了角色名字，就多一個那個角色的眼睛 */
+  function stickerRow(n) {
+    const btn = (id, name, icon) => `<button type="button" class="sticker" aria-label="${esc(name)}" title="${esc(name)}" data-sticker="${id}">${icon}</button>`;
+    const extra = hiddenEyesFor(n.data.as);
+    return STICKERS.map((s) => btn(s.id, s.name, STICKER_ICON[s.id])).join('')
+      + (extra ? btn(extra.id, extra.name, eyeIcon(extra.id)) : '');
   }
 
   function onToolsClick(ev) {
@@ -1080,6 +1134,10 @@ export function createSceneEditor(stage, { el, onChange }) {
     const o = data.objects.find((x) => x.uid === t.dataset.uid);
     if (!o) return;
     o.as = t.value.trim();
+    // 表情選項開著的話，只換那一排，輸入框保持在打字的狀態
+    const row = sub === 'sticker' && tools.querySelector('.tool-row.sub');
+    const n = world.nodes.get(o.uid);
+    if (row && n) row.innerHTML = stickerRow(n);
     // 邊打邊存進資料，換選別的物件時輸入到一半的字不會掉
     clearTimeout(nameTimer);
     nameTimer = setTimeout(commit, 400);

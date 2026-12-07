@@ -1,3 +1,5 @@
+import { eyeIcon } from './data/eyes.js';
+
 const svg = (d, extra = '') => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${d}</svg>`;
 
 export const ICON = {
@@ -19,12 +21,12 @@ export const ICON = {
   download: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12,16L7,11L8.4,9.55l2.6,2.6V4h2v8.15l2.6-2.6L17,11l-5,5ZM6,20q-0.82,0-1.41-0.59T4,18V15H6v3H18V15h2v3q0,0.82-0.59,1.41T18,20H6Z"/></svg>',
 };
 
-const eyeIcon = (inner) => `<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><circle cx="11" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/><circle cx="29" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/>${inner}</svg>`;
+const ringEyes = (inner) => `<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><circle cx="11" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/><circle cx="29" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/>${inner}</svg>`;
 
 export const STICKER_ICON = {
-  happy: eyeIcon('<circle cx="11" cy="11" r="3.8" fill="#1a1a1a"/><circle cx="29" cy="11" r="3.8" fill="#1a1a1a"/><path d="M4.5 17.5c3.5-3.4 9.5-3.4 13 0M22.5 17.5c3.5-3.4 9.5-3.4 13 0" fill="none" stroke="#1a1a1a" stroke-width="2.6" stroke-linecap="round"/>'),
-  angry: eyeIcon('<circle cx="12" cy="14" r="3.2" fill="#1a1a1a"/><circle cx="28" cy="14" r="3.2" fill="#1a1a1a"/><path d="M2 3l17 7M38 3l-17 7" fill="none" stroke="#1a1a1a" stroke-width="5"/>'),
-  sad: eyeIcon('<circle cx="10" cy="14" r="3.2" fill="#1a1a1a"/><circle cx="30" cy="14" r="3.2" fill="#1a1a1a"/><path d="M2 10l17-7M38 10l-17-7" fill="none" stroke="#1a1a1a" stroke-width="5"/>'),
+  happy: eyeIcon('happy'),
+  angry: ringEyes('<circle cx="12" cy="14" r="3.2" fill="#1a1a1a"/><circle cx="28" cy="14" r="3.2" fill="#1a1a1a"/><path d="M2 3l17 7M38 3l-17 7" fill="none" stroke="#1a1a1a" stroke-width="5"/>'),
+  sad: ringEyes('<circle cx="10" cy="14" r="3.2" fill="#1a1a1a"/><circle cx="30" cy="14" r="3.2" fill="#1a1a1a"/><path d="M2 10l17-7M38 10l-17-7" fill="none" stroke="#1a1a1a" stroke-width="5"/>'),
   eyes: '<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><circle cx="11" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/><circle cx="29" cy="12" r="8" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/><circle cx="12.5" cy="12" r="3.6" fill="#1a1a1a"/><circle cx="30.5" cy="12" r="3.6" fill="#1a1a1a"/></svg>',
   sleepy: '<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M4 11c3 5 11 5 14 0M22 11c3 5 11 5 14 0" fill="none" stroke="#1a1a1a" stroke-width="2.4" stroke-linecap="round"/></svg>',
   mouth: '<svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M8 7h24a12 12 0 0 1-24 0z" fill="#b8323a"/></svg>',
