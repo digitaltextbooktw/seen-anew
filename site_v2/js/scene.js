@@ -7,6 +7,7 @@ import { classroomBackdrop } from './models/classroom.js';
 import { ICON, STICKER_ICON } from './icons.js';
 import { SUN, planarShadow, shadowMaterial, fillShadow } from './shadow.js';
 import { CHARACTER_EYES, eyeSvg, eyeScale, hiddenEyesFor, eyeIcon } from './data/eyes.js';
+import { validateRecipe } from './transforms/rules.js';
 
 const BASE = 2.1;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -416,7 +417,7 @@ function createWorld() {
       node.model.traverse((o) => o.geometry && o.geometry.dispose());
     }
     const asset = getAsset(node.data.assetId);
-    node.model = buildAsset(asset.id, node.data.pose || defaultPose(asset), { held: node.data.held });
+    node.model = buildAsset(asset.id, node.data.pose || defaultPose(asset), { held: node.data.held, transform: node.data.transform });
     node.wrap.add(node.model);
     fillShadow(node.shadow, node.model, shadowMat);
     // 手上物件原本貼的貼紙照樣畫出來（只顯示，選不到）
@@ -540,7 +541,8 @@ export function canPeek(d) {
 }
 
 export function newScene(assetId, pose) {
-  return { bg: 'white', light: 1, objects: [{ uid: uid(), assetId, pose: pose || null, x: 0, z: 0, rotY: 0.4, scale: 1, stickers: [] }] };
+  const transform = validateRecipe(store.pickedLink(assetId)?.transform, assetId);
+  return { bg: 'white', light: 1, objects: [{ uid: uid(), assetId, pose: pose || null, x: 0, z: 0, rotY: 0.4, scale: 1, stickers: [], ...(transform ? { transform } : {}) }] };
 }
 
 /** 把場景資料畫成一張圖（JPEG dataURL） */
@@ -777,7 +779,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     const k = !held.r ? 'r' : !held.l ? 'l' : null;
     if (!k) return;
     data.objects = data.objects.filter((x) => x !== o);
-    held[k] = { assetId: o.assetId, pose: o.pose, scale: o.scale, rotY: o.rotY, stickers: o.stickers, as: o.as || '' };
+    held[k] = { assetId: o.assetId, pose: o.pose, scale: o.scale, rotY: o.rotY, stickers: o.stickers, as: o.as || '', transform: o.transform };
     world.load(stage, data);
     renderTools();
     commit();
@@ -791,7 +793,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     const side = k === 'r' ? 1 : -1;
     const reach = getAsset(n.data.assetId).size * BASE * n.data.scale * 0.35 + 0.4;
     data.objects.push({
-      uid: uid(), assetId: h.assetId, pose: h.pose || null, scale: h.scale || 1, rotY: h.rotY ?? 0.4, stickers: h.stickers || [], as: h.as || '',
+      uid: uid(), assetId: h.assetId, pose: h.pose || null, scale: h.scale || 1, rotY: h.rotY ?? 0.4, stickers: h.stickers || [], as: h.as || '', transform: h.transform,
       x: clamp(n.data.x + side * reach * Math.cos(n.data.rotY), -stage.viewW / 2, stage.viewW / 2),
       z: clamp(n.data.z - side * reach * Math.sin(n.data.rotY) + 0.3, -7.5, 8.5),
     });

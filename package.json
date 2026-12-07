@@ -1,0 +1,11 @@
+{
+  "name": "xiangshenme",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.13.0 <25" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "setup": "node scripts/setup-local.mjs",
+    "test": "node --test --test-isolation=none tests/*.test.mjs"
+  }
+}

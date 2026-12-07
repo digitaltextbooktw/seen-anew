@@ -825,3 +825,9 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+.transform-status, .transform-action { margin-top: 12px; font-size: var(--fs-label); color: var(--muted); }
+.transform-status button { margin-left: 8px; text-decoration: underline; }
+.transform-action { display: block; text-decoration: underline; }
+.transform-login { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.transform-login input { min-width: 0; padding: 8px 0; border: 0; border-bottom: 1px solid var(--rule); background: transparent; }

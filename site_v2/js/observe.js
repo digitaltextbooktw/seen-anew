@@ -5,6 +5,8 @@ import { store, uid, esc } from './store.js';
 import { thumb } from './thumbs.js';
 import { ICON } from './icons.js';
 import { shadowMaterial, fillShadow, castOnFloor } from './shadow.js';
+import { validateRecipe, presetRecipe, hasFeatures } from './transforms/rules.js';
+import { apiState, refreshSession, login, logout, generateRecipe } from './transforms/client.js';
 
 const SHADOW = new THREE.Color('#ededed');
 const shadowMat = shadowMaterial(SHADOW.clone());
@@ -45,6 +47,14 @@ export function createObserve(stage, { el, go }) {
   root.add(holder);
 
   let asset = null;
+  let transformMessage = '';
+  const pendingTransforms = new Map();
+  refreshSession().then(() => {
+    if (!root.visible) return;
+    const waiting = store.pickedLink(asset.id);
+    if (apiState.enabled && apiState.signedIn && waiting && !waiting.transform && !pendingTransforms.has(waiting.id)) void transformWithAI(waiting);
+    else render();
+  });
   let step = 'observe';
   let angle = null; // null：環狀
   let source = 'seen';
@@ -73,7 +83,7 @@ export function createObserve(stage, { el, go }) {
       model.traverse((o) => o.geometry && o.geometry.dispose());
     }
     const p = store.project(asset.id);
-    model = buildAsset(asset.id, p.pose || defaultPose(asset));
+    model = buildAsset(asset.id, p.pose || defaultPose(asset), { transform: step === 'link' ? store.pickedLink(asset.id)?.transform : undefined });
     model.position.y = -model.userData.h / 2;
     spin.add(model);
     fillShadow(shadow, model, shadowMat);
@@ -83,7 +93,8 @@ export function createObserve(stage, { el, go }) {
 
   function apply() {
     holder.position.set(cur.x, cur.y, 0);
-    holder.scale.setScalar(cur.size);
+    const fit = Math.max(1, model?.userData.h || 1, (model?.userData.r || 0.5) * 2);
+    holder.scale.setScalar(cur.size / fit);
     // 轉到平視或從下面看時，地面只剩一條線或在物件上方，不畫影子
     shadow.visible = !!model && tilt.rotation.x > 0.02;
     if (shadow.visible) castOnFloor(shadow, floorOf(_floor, tilt, model, 0.004));
@@ -182,8 +193,8 @@ export function createObserve(stage, { el, go }) {
           <li>
             <form class="link-form" data-form="link" data-note="${n.id}">
               <button type="button" class="icon-btn" aria-label="換個方向" title="換個方向" data-hint="${n.id}">${ICON.shuffle}</button>
-              <label><span>像</span><input name="like" placeholder="${esc(likeHint(n.id))}" aria-label="像什麼" autocomplete="off"></label>
-              <label><span>因為</span><input name="because" placeholder="因為…" aria-label="哪裡像" autocomplete="off"></label>
+              <label><span>像</span><input name="like" maxlength="120" placeholder="${esc(likeHint(n.id))}" aria-label="像什麼" autocomplete="off"></label>
+              <label><span>因為</span><input name="because" maxlength="240" placeholder="因為…" aria-label="哪裡像" autocomplete="off"></label>
               <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
             </form>
           </li>
@@ -211,10 +222,58 @@ export function createObserve(stage, { el, go }) {
         ${entry}
         <ul class="notes">${rows}</ul>
         ${empty}
+        ${step === 'link' ? renderTransform() : ''}
       </section>`;
   }
 
+  function renderTransform() {
+    // Keep successful transformations silent. No cards, accent colors or coaching copy.
+    const link = store.pickedLink(asset.id);
+    if (!link) return '';
+    const recipe = validateRecipe(link.transform, asset.id);
+    const busy = pendingTransforms.has(link.id);
+    const message = busy ? '變身中…' : transformMessage || (recipe && !hasFeatures(recipe) ? '尚無對應造型' : !recipe && !apiState.enabled ? '未連線' : '');
+    const lead = store.project(asset.id).scene?.objects.find(o => o.assetId === asset.id);
+    const needsApply = recipe && lead && JSON.stringify(lead.transform || null) !== JSON.stringify(recipe);
+    return `${message ? `<div class="transform-status" role="status" aria-live="polite">${esc(message)}${!busy && apiState.enabled && apiState.signedIn ? ' <button type="button" data-transform-ai="1">重試</button>' : ''}</div>` : ''}
+      ${needsApply ? '<button type="button" class="transform-action" data-transform-scene="1">更新場景</button>' : ''}
+      ${apiState.enabled && !apiState.signedIn ? `<form class="transform-login" data-form="transform-login"><input name="code" type="password" aria-label="班級碼" placeholder="班級碼" autocomplete="off" maxlength="128" required><button class="icon-btn" type="submit" aria-label="登入">${ICON.enter}</button></form>` : ''}
+      ${apiState.signedIn && !apiState.localTest ? '<button type="button" class="transform-action" data-transform-logout="1">登出</button>' : ''}`;
+  }
+
+  function cancelTransform(link) {
+    pendingTransforms.get(link.id)?.abort();
+    pendingTransforms.delete(link.id);
+  }
+  async function transformWithAI(link) {
+    const sourceId = asset.id;
+    cancelTransform(link);
+    const controller = new AbortController();
+    pendingTransforms.set(link.id, controller);
+    const timer = setTimeout(() => controller.abort(), 33000);
+    transformMessage = ''; render();
+    try {
+      const recipe = await generateRecipe({ baseId: sourceId, like: link.like, because: link.because || '' }, controller.signal);
+      if (pendingTransforms.get(link.id) !== controller || !store.notes(sourceId).some(n => n.links.includes(link))) return;
+      link.transform = recipe;
+      const saved = store.save();
+      if (asset.id === sourceId && store.pickedLink(sourceId) === link) transformMessage = !saved ? '儲存失敗' : hasFeatures(recipe) ? '' : '尚無對應造型';
+    } catch (error) {
+      if (pendingTransforms.get(link.id) === controller && asset.id === sourceId && store.pickedLink(sourceId) === link) transformMessage = error.name === 'AbortError' ? '連線逾時' : error.name === 'TypeError' ? '連線失敗' : error.message;
+    } finally {
+      clearTimeout(timer);
+      if (pendingTransforms.get(link.id) === controller) pendingTransforms.delete(link.id);
+      if (root.visible && asset.id === sourceId) { setModel(); render(); }
+    }
+  }
+
   function render() {
+    const context = `${asset.id}/${step}/${angle}`;
+    const draftKey = e => `${e.form?.dataset.form}/${e.form?.dataset.note || e.form?.dataset.link || ''}/${e.name}`;
+    const drafts = new Map();
+    if (el.dataset.draftContext === context) el.querySelectorAll('input:not([type="password"]), textarea').forEach(e => {
+      if (e.name) drafts.set(draftKey(e), { value: e.value, focus: document.activeElement === e, start: e.selectionStart, end: e.selectionEnd });
+    });
     const notes = store.notes(asset.id);
     const project = store.project(asset.id);
 
@@ -229,6 +288,13 @@ export function createObserve(stage, { el, go }) {
 
     el.dataset.view = angle ? 'focus' : 'ring';
     el.innerHTML = (angle ? renderFocus(notes, project) : renderRing(notes)) + poses;
+    el.dataset.draftContext = context;
+    el.querySelectorAll('input:not([type="password"]), textarea').forEach(e => {
+      const draft = drafts.get(draftKey(e));
+      if (!draft) return;
+      e.value = draft.value;
+      if (draft.focus) { e.focus({ preventScroll: true }); e.setSelectionRange(draft.start, draft.end); }
+    });
     ringEl = el.querySelector('.ring');
     nodes = ringEl ? [...ringEl.children] : [];
     placeRing(0);
@@ -244,14 +310,30 @@ export function createObserve(stage, { el, go }) {
     store.save();
   }
 
-  function onSubmit(ev) {
+  async function onSubmit(ev) {
     ev.preventDefault();
     const f = ev.target;
+    if (f.dataset.form === 'transform-login') {
+      const code = f.code.value;
+      f.code.value = '';
+      f.querySelector('button').disabled = true;
+      try {
+        await login(code); transformMessage = '';
+        if (root.visible) {
+          const waiting = store.pickedLink(asset.id);
+          if (waiting && !waiting.transform && !pendingTransforms.has(waiting.id)) void transformWithAI(waiting);
+        }
+      }
+      catch (error) { transformMessage = error.message; }
+      if (root.visible) render();
+      return;
+    }
     const notes = store.notes(asset.id);
     if (f.dataset.form === 'note') {
       const text = f.text.value.trim();
       if (!text) return;
       notes.push({ id: uid(), angle, text, source: noteSource(), links: [] });
+      f.text.value = '';
       store.save();
       render();
       el.querySelector('.entry textarea').focus();
@@ -259,16 +341,21 @@ export function createObserve(stage, { el, go }) {
       const like = f.like.value.trim().replace(/^像/, '');
       if (!like) { f.like.focus(); return; }
       const because = f.because.value.trim().replace(/^因為/, '');
+      f.like.value = ''; f.because.value = '';
       const note = notes.find((n) => n.id === f.dataset.note);
       const link = { id: uid(), like, because };
+      link.transform = presetRecipe({ baseId: asset.id, like, because });
       note.links.push(link);
       const project = store.project(asset.id);
-      if (!project.pick) project.pick = link.id;
+      project.pick = link.id;
+      transformMessage = '';
       hint = null;
       store.save();
+      setModel();
       render();
       const again = el.querySelector(`.link-form[data-note="${note.id}"] input`);
       if (again) again.focus();
+      if (!link.transform && apiState.enabled && apiState.signedIn) void transformWithAI(link);
     }
   }
 
@@ -282,29 +369,48 @@ export function createObserve(stage, { el, go }) {
     ta.focus();
   }
 
-  function onClick(ev) {
+  async function onClick(ev) {
     const b = ev.target.closest('button');
     if (!b) return;
     const d = b.dataset;
     const notes = store.notes(asset.id);
     const project = store.project(asset.id);
+    const selectedLink = store.pickedLink(asset.id);
+    if (d.transformLogout) {
+      try { await logout(); transformMessage = ''; }
+      catch (error) { transformMessage = error.message; }
+      if (root.visible) render(); return;
+    }
+    if (selectedLink && d.transformAI) { void transformWithAI(selectedLink); return; }
+    if (selectedLink && d.transformScene) {
+      const lead = project.scene?.objects.find(o => o.assetId === asset.id);
+      if (lead) {
+        lead.transform = validateRecipe(selectedLink.transform, asset.id);
+        lead.as = selectedLink.like.slice(0, 8);
+        transformMessage = store.save() ? '' : '儲存失敗';
+      } else transformMessage = '找不到物件';
+      render(); return;
+    }
     if (d.source) { setSource(d.source); return; }
     if (d.hint) { nextHint(d.hint); return; }
-    if (d.pick) { project.pick = d.pick; store.save(); render(); return; }
+    if (d.pick) { project.pick = d.pick; transformMessage = ''; store.save(); setModel(); render(); return; }
     if (d.pose) { project.pose = d.pose; store.save(); setModel(); render(); return; }
     if (d.delNote) {
       const i = notes.findIndex((n) => n.id === d.delNote);
       if (i >= 0) {
+        notes[i].links.forEach(cancelTransform);
         if (notes[i].links.some((l) => l.id === project.pick)) project.pick = null;
         notes.splice(i, 1);
       }
-      store.save(); render(); return;
+      store.save(); setModel(); render(); return;
     }
     if (d.delLink) {
       const note = notes.find((n) => n.id === d.note);
+      const removed = note.links.find(l => l.id === d.delLink);
+      if (removed) cancelTransform(removed);
       note.links = note.links.filter((l) => l.id !== d.delLink);
       if (project.pick === d.delLink) project.pick = null;
-      store.save(); render();
+      store.save(); setModel(); render();
     }
   }
 
@@ -400,7 +506,9 @@ export function createObserve(stage, { el, go }) {
       if (same) flush();
       const wasRing = same && !angle;
       asset = a;
+      const changedStep = step !== s;
       step = s;
+      if (same && changedStep) setModel();
       if ((ang || null) !== angle || !same) hint = null;
       angle = ang || null;
       if (!angle && !wasRing) open = stage.reduced ? 1 : 0;

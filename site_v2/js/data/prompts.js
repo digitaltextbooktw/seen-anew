@@ -33,7 +33,7 @@ export const ANGLES = [
  * common 是跨類別聯想（Creative Comparisons）：指定一個類別，縮小要找的範圍。
  * skip 列出素材類別或素材 id：素材本身就在這一類時跳過，免得只想到同類的東西。
  */
-const BUILDINGS = ['conveniencestore', 'school', 'factory'];
+const BUILDINGS = ['conveniencestore', 'school', 'factory', 'hospital'];
 const VEHICLES = ['bicycle', 'bus', 'car', 'motorcycle'];
 
 export const LINK_HINTS = {
