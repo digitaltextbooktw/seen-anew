@@ -16,7 +16,7 @@ function getRig() {
   camera.position.set(0, 0, 10);
   const hemi = new THREE.HemisphereLight(0xffffff, 0xdcdcdc, 2.4);
   const dir = new THREE.DirectionalLight(0xffffff, 1.6);
-  dir.position.set(4, 8, 6);
+  dir.position.set(-4, 8, 6);
   scene.add(hemi, dir);
   rig = { canvas, renderer, scene, camera };
   return rig;

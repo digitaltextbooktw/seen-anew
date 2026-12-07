@@ -13,7 +13,7 @@ export function createStage(canvas) {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   const hemi = new THREE.HemisphereLight(0xffffff, 0xdcdcdc, HEMI);
   const dir = new THREE.DirectionalLight(0xffffff, DIR);
-  dir.position.set(4, 8, 6);
+  dir.position.set(-4, 8, 6);
   scene.add(hemi, dir);
 
   // 從物件的位置看出去時用的透視鏡頭
@@ -66,7 +66,7 @@ export function createStage(canvas) {
   s.resetLook = () => {
     scene.background.set('#ffffff');
     s.light(1);
-    dir.position.set(4, 8, 6);
+    dir.position.set(-4, 8, 6);
   };
 
   s.ndc = (ev) => new THREE.Vector2((ev.clientX / s.W) * 2 - 1, -(ev.clientY / s.H) * 2 + 1);

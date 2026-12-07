@@ -5,12 +5,13 @@ import { store, uid, esc } from './store.js';
 import { thumb } from './thumbs.js';
 import { classroomBackdrop } from './models/classroom.js';
 import { ICON, STICKER_ICON } from './icons.js';
+import { SUN, planarShadow, shadowMaterial, fillShadow } from './shadow.js';
 
 const BASE = 2.1;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const groundGeo = new THREE.PlaneGeometry(400, 120);
-const shadowGeo = new THREE.CircleGeometry(1, 28);
 const Z = new THREE.Vector3(0, 0, 1);
+const SHADOW_Y = 0.012; // 影子浮在地面上一點點，才不會跟地面搶深度
 
 /* ---------- 方向 ----------
    只繞垂直軸轉的物件用 rotY 記；傾倒過的物件另外用四元數 q 記完整方向。 */
@@ -178,7 +179,10 @@ function createWorld() {
   const shadows = new THREE.Group();
   const objects = new THREE.Group();
   const groundMat = new THREE.MeshBasicMaterial({ color: '#f3f3f3' });
-  const shadowMat = new THREE.MeshBasicMaterial({ color: '#e0e0e0' });
+  // 地面的遠端邊緣在 z = -8（地平線），超出去的影子裁掉
+  const shadowMat = shadowMaterial('#e0e0e0', { clippingPlanes: [new THREE.Plane(new THREE.Vector3(0, 0, 1), 8)] });
+  const sun = SUN.clone(); // 光源方向，跟著場景的平行光
+  const _proj = new THREE.Matrix4();
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, 0, 52); // 遠端邊緣在 z = -8，形成地平線
@@ -204,7 +208,6 @@ function createWorld() {
     const asset = getAsset(d.assetId);
     const s = asset.size * BASE * d.scale;
     node.wrap.scale.setScalar(s);
-    let r = node.model.userData.r * s * 1.15;
     if (d.q) {
       // 傾倒：繞物件的中心轉，再讓最低點落回地面（或它站著的那個面）
       node.wrap.quaternion.fromArray(d.q).normalize();
@@ -214,18 +217,27 @@ function createWorld() {
       node.wrap.updateMatrixWorld(true);
       _fit.setFromObject(node.model);
       node.wrap.position.y += (d.y || 0) - _fit.min.y;
-      r = (Math.max(_fit.max.x - _fit.min.x, _fit.max.z - _fit.min.z) / 2) * 1.05;
     } else {
       node.wrap.position.set(d.x, d.y || 0, d.z);
       node.wrap.rotation.set(0, d.rotY, 0);
     }
-    const low = 1 - light;
-    node.shadow.position.set(d.x + low * r * 0.7, (d.y || 0) + 0.012, d.z);
-    node.shadow.scale.set(r * (1 + low * 0.9), r * 0.8, 1);
-    node.shadow.visible = !d.y; // 放在別的東西上時不畫地面的影子
     d.stickers.forEach((st) => {
       const sn = node.stickers.get(st.id);
       if (sn) applySticker(node, { ...st, node: sn });
+    });
+    castShadow(node);
+  }
+
+  function castShadow(node) {
+    // 放在別的東西上時不畫地面的影子；從物件的位置看出去時，自己也不畫
+    node.shadow.visible = !node.data.y && node.wrap.visible;
+    if (!node.shadow.visible) return;
+    node.wrap.updateMatrixWorld(true);
+    planarShadow(_proj, sun, SHADOW_Y);
+    node.shadow.children.forEach((m) => {
+      const src = m.userData.src;
+      m.visible = src.visible;
+      m.matrix.multiplyMatrices(_proj, src.matrixWorld);
     });
   }
 
@@ -360,6 +372,7 @@ function createWorld() {
     const asset = getAsset(node.data.assetId);
     node.model = buildAsset(asset.id, node.data.pose || defaultPose(asset), { held: node.data.held });
     node.wrap.add(node.model);
+    fillShadow(node.shadow, node.model, shadowMat);
     // 手上物件原本貼的貼紙照樣畫出來（只顯示，選不到）
     Object.entries(node.model.userData.held).forEach(([k, item]) => {
       (node.data.held[k].stickers || []).forEach((st) => {
@@ -373,8 +386,7 @@ function createWorld() {
   function addNode(data) {
     const wrap = new THREE.Group();
     wrap.userData.uid = data.uid;
-    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-    shadow.rotation.x = -Math.PI / 2;
+    const shadow = new THREE.Group();
     const node = { data, wrap, shadow, model: null, stickers: new Map() };
     setModel(node);
     data.stickers.forEach((st) => {
@@ -412,7 +424,10 @@ function createWorld() {
     groundMat.color.set(bg.ground).multiplyScalar(f);
     shadowMat.color.set(bg.ground).multiplyScalar(f * (0.9 - (1 - light) * 0.25));
     stage.light(light);
-    stage.dir.position.set(4 - (1 - light) * 12, 8 - (1 - light) * 4, 6);
+    // 光從左前方來；變暗時光源往左、往下移，影子往右拉長
+    stage.dir.position.set(-4 - (1 - light) * 8, 8 - (1 - light) * 4, 6);
+    sun.copy(stage.dir.position).normalize();
+    stage.renderer.localClippingEnabled = true;
     nodes.forEach(refresh);
   }
 

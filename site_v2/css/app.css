@@ -309,6 +309,7 @@ body[data-step="link"] .ring .node.has:hover { background: #000; }
   resize: none;
   line-height: 1.6;
 }
+.entry textarea:first-child { padding-left: 14px; }
 .entry textarea:focus-visible { outline: none; }
 .entry .icon-btn { height: auto; }
 textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }

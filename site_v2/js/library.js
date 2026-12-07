@@ -8,7 +8,7 @@ const SPEEDS = [18, 24, 30, 21]; // px / 秒
 const TILT = 0.32;
 
 const shadowGeo = new THREE.CircleGeometry(1, 28);
-const shadowMat = new THREE.MeshBasicMaterial({ color: '#ededed' });
+const SHADOW = new THREE.Color('#ededed');
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 
@@ -27,7 +27,8 @@ export function createLibrary(stage, { label, onPick }) {
     spin.rotation.y = i * 0.9;
     tilt.rotation.x = TILT;
     tilt.add(spin);
-    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    // 每個素材各用一份材質：點選後只讓飛出去的那個影子淡掉
+    const shadow = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ color: SHADOW }));
     shadow.position.set(0, -0.78, -2);
     holder.add(tilt, shadow);
     root.add(holder);
@@ -188,6 +189,8 @@ export function createLibrary(stage, { label, onPick }) {
         it.tilt.position.y = lerp(it.tilt.position.y, 0, e);
         it.shadow.position.set(0, lerp(-0.78, -0.72, e), -3 / s);
         it.shadow.scale.set(lerp(it.shadow.scale.x, 0.42, e), lerp(it.shadow.scale.y, 0.06, e), 1);
+        // 圓形影子在飛行途中淡成背景色，到觀察頁再換成照輪廓投影的影子
+        it.shadow.material.color.copy(SHADOW).lerp(stage.scene.background, e);
         if (!still) it.spin.rotation.y += dt * 0.25;
         continue;
       }
@@ -237,7 +240,12 @@ export function createLibrary(stage, { label, onPick }) {
       picking = null;
       hovered = null;
       velocity = 0;
-      items.forEach((it) => { it.k = 0; it.hover = 0; it.shadow.position.set(0, -0.78, -2); });
+      items.forEach((it) => {
+        it.k = 0;
+        it.hover = 0;
+        it.shadow.position.set(0, -0.78, -2);
+        it.shadow.material.color.copy(SHADOW);
+      });
       layout();
       const c = stage.canvas;
       c.style.cursor = 'grab';

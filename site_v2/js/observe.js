@@ -1,12 +1,22 @@
 import * as THREE from 'three';
 import { buildAsset, defaultPose } from './models/index.js';
-import { ANGLES, SOURCES, LINK_HINTS } from './data/prompts.js';
+import { ANGLES, linkHints } from './data/prompts.js';
 import { store, uid, esc } from './store.js';
 import { thumb } from './thumbs.js';
 import { ICON } from './icons.js';
+import { shadowMaterial, fillShadow, castOnFloor } from './shadow.js';
 
-const shadowGeo = new THREE.CircleGeometry(1, 32);
-const shadowMat = new THREE.MeshBasicMaterial({ color: '#ededed' });
+const SHADOW = new THREE.Color('#ededed');
+const shadowMat = shadowMaterial(SHADOW.clone());
+const FADE_IN = 0.35; // 換到新物件時，影子從背景色淡入的秒數
+const _floor = new THREE.Matrix4();
+const _down = new THREE.Matrix4();
+
+/** 物件站著的地面：跟著 tilt 一起傾斜（等於鏡頭從上往下看的角度），高度在模型底部 */
+export function floorOf(out, tilt, model, gap = 0) {
+  return out.makeRotationX(tilt.rotation.x)
+    .multiply(_down.makeTranslation(0, -model.userData.h / 2 - gap, 0));
+}
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const TURN = (Math.PI * 2) / 90; // 環每 90 秒轉一圈
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
@@ -17,7 +27,9 @@ export function ringPose(stage) {
   return { x: 0, y: narrow ? 0.6 : 0.1, size: narrow ? 2.1 : 3.2 };
 }
 
-const sourceName =(id) => (SOURCES.find((s) => s.id === id) || SOURCES[0]).name;
+const angleOf = (id) => ANGLES.find((a) => a.id === id);
+/** 紀錄前的小標：只有一句的角度不標；舊資料的來源對不上現在的切換鈕也不標 */
+const tagOf = (a, id) => (a.asks.length > 1 ? a.asks.find((x) => x.id === id)?.name : '') || '';
 
 export function createObserve(stage, { el, go }) {
   const root = new THREE.Group();
@@ -27,7 +39,7 @@ export function createObserve(stage, { el, go }) {
   const holder = new THREE.Group();
   const tilt = new THREE.Group();
   const spin = new THREE.Group();
-  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  const shadow = new THREE.Group();
   tilt.add(spin);
   holder.add(tilt, shadow);
   root.add(holder);
@@ -36,12 +48,16 @@ export function createObserve(stage, { el, go }) {
   let step = 'observe';
   let angle = null; // null：環狀
   let source = 'seen';
+  // source 是上次選的切換鈕；換到沒有這個鈕的角度，就用該角度的第一句
+  const askOf = (a) => a.asks.find((x) => x.id === source) || a.asks[0];
+  const noteSource = () => askOf(angleOf(angle)).id;
   let hint = null; // 聯想提示：{ note, i }，把「像…」換成第 i 句問句
   let model = null;
   let zoom = 1;
   let touched = false;
   let phase = -1.9;
   let open = 1; // 環展開的進度 0→1
+  let fade = 1; // 影子淡入的進度 0→1
   let ringEl = null;
   let nodes = [];
   const target = { x: 0, y: 0, size: 1 };
@@ -60,6 +76,7 @@ export function createObserve(stage, { el, go }) {
     model = buildAsset(asset.id, p.pose || defaultPose(asset));
     model.position.y = -model.userData.h / 2;
     spin.add(model);
+    fillShadow(shadow, model, shadowMat);
   }
 
   /* ---------- 物件位置 ---------- */
@@ -67,8 +84,9 @@ export function createObserve(stage, { el, go }) {
   function apply() {
     holder.position.set(cur.x, cur.y, 0);
     holder.scale.setScalar(cur.size);
-    shadow.position.set(0, -0.72, -3 / cur.size);
-    shadow.scale.set(0.42, 0.06, 1);
+    // 轉到平視或從下面看時，地面只剩一條線或在物件上方，不畫影子
+    shadow.visible = !!model && tilt.rotation.x > 0.02;
+    if (shadow.visible) castOnFloor(shadow, floorOf(_floor, tilt, model, 0.004));
   }
 
   function place(snap) {
@@ -123,8 +141,7 @@ export function createObserve(stage, { el, go }) {
 
   /* ---------- 聯想提示：按了才出現的類別問句 ---------- */
 
-  // 這個角度自己的問句排前面，接著是跨類別的問句
-  const hintList = () => [...(LINK_HINTS[angle] || []), ...LINK_HINTS.common];
+  const hintList = () => linkHints(angle, asset);
   const likeHint = (noteId) => (hint && hint.note === noteId ? hintList()[hint.i] : '像…');
 
   function nextHint(noteId) {
@@ -138,16 +155,17 @@ export function createObserve(stage, { el, go }) {
   /* ---------- 填寫 ---------- */
 
   function renderFocus(notes, project) {
-    const current = ANGLES.find((a) => a.id === angle);
+    const current = angleOf(angle);
+    const ask = askOf(current);
     const list = notes.filter((n) => n.angle === angle);
 
     const entry = step === 'observe' ? `
       <form class="entry" data-form="note">
         <div class="field">
-          <div class="stem" role="radiogroup" aria-label="來源">
-            ${SOURCES.map((s) => `<button type="button" role="radio" aria-checked="${source === s.id}" data-source="${s.id}">${s.name}</button>`).join('')}
-          </div>
-          <textarea name="text" rows="2" placeholder="${esc(current[source])}" aria-label="${esc(current[source])}"></textarea>
+          ${current.asks.length > 1 ? `<div class="stem" role="radiogroup" aria-label="${current.name}">
+            ${current.asks.map((s) => `<button type="button" role="radio" aria-checked="${ask.id === s.id}" data-source="${s.id}">${s.name}</button>`).join('')}
+          </div>` : ''}
+          <textarea name="text" rows="2" placeholder="${esc(ask.q)}" aria-label="${esc(ask.q)}"></textarea>
         </div>
         <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
       </form>` : '';
@@ -173,7 +191,7 @@ export function createObserve(stage, { el, go }) {
       return `
         <li class="note">
           <div class="note-line">
-            <span class="note-src">${sourceName(n.source)}</span>
+            ${tagOf(current, n.source) ? `<span class="note-src">${tagOf(current, n.source)}</span>` : ''}
             <span class="note-text" contenteditable="plaintext-only" spellcheck="false" data-edit="${n.id}">${esc(n.text)}</span>
             <button type="button" class="icon-btn ghost del" aria-label="刪除" title="刪除" data-del-note="${n.id}">${ICON.close}</button>
           </div>
@@ -222,7 +240,7 @@ export function createObserve(stage, { el, go }) {
     const ta = el.querySelector('.entry textarea');
     const text = ta ? ta.value.trim() : '';
     if (!text) return;
-    store.notes(asset.id).push({ id: uid(), angle, text, source, links: [] });
+    store.notes(asset.id).push({ id: uid(), angle, text, source: noteSource(), links: [] });
     store.save();
   }
 
@@ -233,7 +251,7 @@ export function createObserve(stage, { el, go }) {
     if (f.dataset.form === 'note') {
       const text = f.text.value.trim();
       if (!text) return;
-      notes.push({ id: uid(), angle, text, source, links: [] });
+      notes.push({ id: uid(), angle, text, source: noteSource(), links: [] });
       store.save();
       render();
       el.querySelector('.entry textarea').focus();
@@ -256,11 +274,11 @@ export function createObserve(stage, { el, go }) {
 
   function setSource(id) {
     source = id;
-    const current = ANGLES.find((a) => a.id === angle);
+    const { q } = askOf(angleOf(angle));
     el.querySelectorAll('.stem button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.source === id)));
     const ta = el.querySelector('.entry textarea');
-    ta.placeholder = current[id];
-    ta.setAttribute('aria-label', current[id]);
+    ta.placeholder = q;
+    ta.setAttribute('aria-label', q);
     ta.focus();
   }
 
@@ -362,6 +380,11 @@ export function createObserve(stage, { el, go }) {
       cur.x += (target.x - cur.x) * k;
       cur.y += (target.y - cur.y) * k;
       cur.size += (target.size - cur.size) * k;
+      if (fade < 1) {
+        // 影子不透明，淡入用「從背景色變到影子色」來做，重疊的零件才不會疊出深色
+        fade = Math.min(fade + dt / FADE_IN, 1);
+        shadowMat.color.copy(stage.scene.background).lerp(SHADOW, fade);
+      }
       apply();
 
       if (ringEl && !stage.reduced) {
@@ -388,6 +411,8 @@ export function createObserve(stage, { el, go }) {
         spin.rotation.y = yaw ?? 0.5;
         setModel();
         stage.resetLook();
+        fade = stage.reduced ? 1 : 0;
+        shadowMat.color.copy(fade ? SHADOW : stage.scene.background);
         stage.flat();
         root.visible = true;
         const c = stage.canvas;
