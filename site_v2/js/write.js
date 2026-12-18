@@ -46,8 +46,10 @@ export function createWrite(stage, { el, go }) {
     const out = [];
     sceneIds().forEach((id) => {
       (store.data.notes[id] || []).forEach((n) => {
-        out.push(n.text);
-        n.links.forEach((l) => out.push('像' + l.like));
+        // 有聯想的觀察句只出現在整句裡：「蛋糕是三角形的，像披薩」
+        if (!n.links.length) { out.push(n.text); return; }
+        const text = n.text.trim().replace(/[。，、！？；：.,!?;:\s]+$/, '');
+        n.links.forEach((l) => out.push(`${text}，像${l.like}`));
       });
     });
     return [...new Set(out)];

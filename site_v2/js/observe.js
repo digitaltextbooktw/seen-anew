@@ -456,14 +456,13 @@ export function createObserve(stage, { el, go }) {
           ${n.links.map((l) => `
             <li class="link${project.pick === l.id ? ' picked' : ''}">
               <button type="button" class="radio" role="radio" aria-checked="${project.pick === l.id}" aria-label="${esc('像' + l.like)}" data-pick="${l.id}"></button>
-              <span class="like">像${esc(l.like)}</span>${l.because ? `<span class="because">因為${esc(l.because)}</span>` : ''}
+              <span class="like">像${esc(l.like)}</span>
               <button type="button" class="icon-btn ghost del" aria-label="刪除" title="刪除" data-del-link="${l.id}" data-note="${n.id}">${ICON.close}</button>
             </li>`).join('')}
           <li>
             <form class="link-form" data-form="link" data-note="${n.id}">
               <button type="button" class="icon-btn" aria-label="換個方向" title="換個方向" data-hint="${n.id}">${ICON.shuffle}</button>
               <label><span>像</span><input name="like" placeholder="${esc(likeHint(n.id))}" aria-label="像什麼" autocomplete="off"></label>
-              <label><span>因為</span><input name="because" placeholder="因為…" aria-label="哪裡像" autocomplete="off"></label>
               <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
             </form>
           </li>
@@ -540,9 +539,8 @@ export function createObserve(stage, { el, go }) {
     } else if (f.dataset.form === 'link') {
       const like = f.like.value.trim().replace(/^像/, '');
       if (!like) { f.like.focus(); return; }
-      const because = f.because.value.trim().replace(/^因為/, '');
       const note = notes.find((n) => n.id === f.dataset.note);
-      const link = { id: uid(), like, because };
+      const link = { id: uid(), like };
       note.links.push(link);
       const project = store.project(asset.id);
       if (!project.pick) project.pick = link.id;
