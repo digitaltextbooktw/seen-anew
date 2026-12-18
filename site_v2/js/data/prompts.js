@@ -1,30 +1,77 @@
 /**
- * 每個角度的問句。有兩句以上的角度，輸入框旁可以切換，紀錄會標上切換鈕的名稱：
- * 外觀分外形、顏色（對應課本的觀察項目）；材質分材料、觸感；動作、感受分看到的和記得的。
- * 只有一句的角度不顯示切換。id 存進紀錄，改名字不影響舊資料。
+ * 觀察的五個角度。學生先自由說，AI 把每一句歸到它在描寫的角度；
+ * 學生說不出來時點一個角度，才看到這個角度的問句。id 存進紀錄，改名字不影響舊資料。
+ * 紀錄的 source 標出這句是眼前看到的（seen）還是回想起來的（recalled）。
  */
-const SEEN = { id: 'seen', name: '看到' };
-const RECALLED = { id: 'recalled', name: '記得' };
-
 export const ANGLES = [
-  { id: 'shape', name: '外觀', asks: [
-    { id: 'form', name: '外形', q: '它是什麼形狀？各部分長什麼樣子？' },
-    { id: 'color', name: '顏色', q: '它有哪些顏色？' },
-  ] },
-  { id: 'action', name: '動作', asks: [
-    { ...SEEN, q: '它現在是什麼姿勢？' },
-    { ...RECALLED, q: '平常它都在做什麼？' },
-  ] },
-  { id: 'texture', name: '材質', asks: [
-    { id: 'made', name: '材料', q: '它是用什麼做的？' },
-    { id: 'touch', name: '觸感', q: '摸起來是什麼感覺？' },
-  ] },
-  { id: 'change', name: '變化', asks: [{ id: 'time', q: '過了一段時間，它會變成什麼樣子？' }] },
-  { id: 'feeling', name: '感受', asks: [
-    { ...SEEN, q: '現在看著它，有什麼感覺？' },
-    { ...RECALLED, q: '它讓我想起什麼事情？' },
-  ] },
+  { id: 'shape', name: '外形' },
+  { id: 'action', name: '動作' },
+  { id: 'texture', name: '材質' },
+  { id: 'change', name: '變化' },
+  { id: 'feeling', name: '感受' },
 ];
+
+export const SOURCES = { seen: '看到', recalled: '記得' };
+
+const BUILDINGS = ['conveniencestore', 'school', 'factory', 'hospital'];
+const VEHICLES = ['bicycle', 'bus', 'car', 'motorcycle'];
+
+/** 問句依「怎麼問才通」分組：同一組的素材，動作、材質、變化的問法一樣 */
+export function questionGroup(asset) {
+  if (asset.id === 'tree') return 'plant';
+  if (BUILDINGS.includes(asset.id)) return 'building';
+  if (VEHICLES.includes(asset.id)) return 'vehicle';
+  if (asset.cat === 'animal' || asset.cat === 'people') return 'living';
+  if (asset.cat === 'food') return 'food';
+  return 'item';
+}
+
+/**
+ * 每個角度的問句，從「看著模型就答得出來」排到「要回想經驗」。按一次角度出現第一句，再按換下一句。
+ * all 是每個素材都一樣的問句；各組的問句排在 all 後面。
+ */
+export const QUESTIONS = {
+  all: {
+    shape: ['它是什麼形狀？各部分長什麼樣子？', '它有哪些顏色？', '轉到另一面看，有哪裡不一樣？'],
+    feeling: ['現在看著它，你有什麼感覺？', '它讓你想起什麼事情？'],
+  },
+  living: {
+    action: ['它現在在做什麼？', '它平常都在做什麼？', '它開心或害怕的時候，會怎麼動？'],
+    texture: ['它身體的表面看起來怎麼樣？', '摸起來是什麼感覺？'],
+    change: ['它長大以後，會變成什麼樣子？', '它累了、餓了的時候，有什麼改變？'],
+  },
+  food: {
+    action: ['吃它的時候，要怎麼拿、怎麼吃？', '咬下去或切開的時候，它會怎麼樣？'],
+    texture: ['它的表面看起來怎麼樣？', '摸起來、咬起來是什麼感覺？', '聞起來、吃起來是什麼味道？'],
+    change: ['放久了，它會變成什麼樣子？', '加熱或冰過之後，會怎麼樣？', '吃到一半的時候，它變成什麼樣子？'],
+    feeling: ['吃到它的時候，你有什麼感覺？'],
+  },
+  item: {
+    action: ['用它的時候，哪些部分會動？', '你都怎麼用它？'],
+    texture: ['它是用什麼做的？', '摸起來是什麼感覺？', '用力壓或敲它，會怎麼樣？'],
+    change: ['用久了，它會變成什麼樣子？', '新的時候和舊的時候，有什麼不一樣？'],
+  },
+  vehicle: {
+    action: ['它是怎麼前進的？哪些部分會動？', '它開動、停下來或轉彎的時候，會怎麼樣？'],
+    texture: ['它的外殼和座位是用什麼做的？', '摸起來是什麼感覺？'],
+    change: ['下雨或晚上的時候，它有什麼不一樣？', '用了很多年以後，它會變成什麼樣子？'],
+  },
+  building: {
+    action: ['它裡面和旁邊，有誰在做什麼？', '一天裡，什麼時候最熱鬧？'],
+    texture: ['牆壁、門窗是用什麼做的？', '摸起來是什麼感覺？'],
+    change: ['早上和晚上，它有什麼不一樣？', '很多年以後，它會變成什麼樣子？'],
+    feeling: ['走進去的時候，你有什麼感覺？'],
+  },
+  plant: {
+    action: ['風吹過來的時候，它怎麼動？', '有哪些動物會在它身上活動？'],
+    texture: ['樹幹和葉子摸起來是什麼感覺？'],
+    change: ['春夏秋冬，它有什麼不一樣？', '它是怎麼從小樹長大的？'],
+  },
+};
+
+export function questionsFor(angle, asset) {
+  return [...(QUESTIONS.all[angle] || []), ...(QUESTIONS[questionGroup(asset)][angle] || [])];
+}
 
 /**
  * 聯想卡住時換上的問句，按一次換一句。
@@ -33,9 +80,6 @@ export const ANGLES = [
  * common 是跨類別聯想（Creative Comparisons）：指定一個類別，縮小要找的範圍。
  * skip 列出素材類別或素材 id：素材本身就在這一類時跳過，免得只想到同類的東西。
  */
-const BUILDINGS = ['conveniencestore', 'school', 'factory', 'hospital'];
-const VEHICLES = ['bicycle', 'bus', 'car', 'motorcycle'];
-
 export const LINK_HINTS = {
   shape: ['像什麼的縮小版…', '像什麼的放大版…', '倒過來看像什麼…'],
   action: ['還有什麼也在做這件事…', '像誰正在做什麼…'],

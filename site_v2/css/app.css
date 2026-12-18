@@ -295,101 +295,113 @@ body[data-step="link"] .ring .node.has:hover { background: #000; }
 .ring .node.dim { border-color: #cfcfcf; color: var(--muted); }
 .ring .node.dim:hover { border-color: var(--ink); color: var(--ink); }
 
-/* 一問一答：問句、已回答的句子、輸入列、問句進度 */
-.dock {
+/* 觀察：物件和五個角度在中間，下方是說話列；剛說的句子排在說話列上方，歸好角度後飛進那個角度 */
+.talk {
   position: fixed;
   z-index: 10;
   left: 50%;
-  bottom: calc(var(--bottom) + 16px);
+  bottom: calc(var(--bottom) + 12px);
   transform: translateX(-50%);
   width: min(680px, calc(100vw - var(--pad) * 2));
   display: flex;
   flex-direction: column;
+  gap: 12px;
+}
+
+.tray { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-height: 92px; overflow-y: auto; }
+.chip {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  pointer-events: none;
-}
-.dock > * { pointer-events: auto; }
-.dock .poses { position: static; transform: none; }
-
-.ask { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
-.ask-name { font-size: var(--fs-label); color: var(--muted); }
-.ask-q { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.4; }
-
-.said { width: 100%; max-height: 132px; overflow-y: auto; }
-.said .note-line { padding: 6px 0 6px 14px; border-top: 1px solid var(--rule); }
-
-.dots { display: flex; }
-.dot { width: 28px; height: 28px; display: grid; place-items: center; cursor: pointer; }
-.dot::before {
-  content: "";
-  width: 10px;
-  height: 10px;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 4px 0 6px;
   border: 1.5px solid var(--ink);
-  border-radius: 50%;
+  border-radius: 12px;
   background: var(--ground);
-  transition: transform .12s, background-color .12s;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
-.dot.has::before { background: var(--ink); }
-.dot.on::before { transform: scale(1.6); }
-.dot:hover::before { background: var(--tone-2); }
-.dot.has:hover::before { background: #000; }
+.chip:hover { background: var(--tone); }
+.chip-tag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+  font-size: var(--fs-label);
+}
+.chip.loose { border-style: dashed; }
+.chip.loose .chip-tag { background: var(--tone-2); color: var(--muted); }
+.chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip .del { width: 28px; height: 28px; }
+.chip.tidying .chip-text, .chip.tidying .chip-tag { animation: tidying 1.4s ease-in-out infinite; }
+.chip.tidying .chip-tag { background: var(--tone-2); color: var(--muted); }
+.chip.lifted { opacity: .35; }
+.chip.ghost { position: fixed; z-index: 40; margin: 0; pointer-events: none; cursor: grabbing; box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
+.chip.ghost .del { display: none; }
+@keyframes tidying { 50% { opacity: .45; } }
 
-.say { display: flex; gap: 8px; align-items: stretch; width: 100%; }
+/* 句子飛進角度、拖曳到角度上、太久沒說話時，角度的回饋 */
+.ring.drop .node { border-style: dashed; }
+.ring .node.over { background: var(--ink); color: #fff; border-style: solid; }
+.ring .node.got { animation: got .5s ease-out; }
+@keyframes got { 0% { box-shadow: 0 0 0 0 rgba(26, 26, 26, .35); } 100% { box-shadow: 0 0 0 14px rgba(26, 26, 26, 0); } }
+.ring .node.nudge { animation: nudge 1.6s ease-in-out 3; }
+@keyframes nudge { 50% { border-color: var(--ink); color: var(--ink); background: var(--tone); } }
+
+.say { display: flex; gap: 10px; align-items: center; width: 100%; }
+.mic {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color .12s, transform .12s;
+}
+.mic:hover { background: #000; transform: scale(1.04); }
+.mic:active { transform: scale(.97); }
+.mic svg { width: 28px; height: 28px; }
+.mic.on { animation: live 1.2s ease-in-out infinite; box-shadow: 0 0 0 6px var(--tone-2); }
+@keyframes live { 50% { box-shadow: 0 0 0 12px var(--tone); } }
 .say textarea {
   flex: 1;
   min-width: 0;
   min-height: 52px;
-  padding: 12px 14px;
+  padding: 12px 16px;
   border: 0;
-  border-radius: 0;
+  border-radius: 12px;
   background: var(--tone);
   resize: none;
   line-height: 1.6;
   font-size: var(--fs-body);
 }
-.say textarea:focus-visible { outline: none; background: var(--tone-2); }
-.say .icon-btn { width: 52px; height: auto; flex: none; }
-.say [data-mic] { border: 1.5px solid var(--ink); }
+.say textarea::placeholder { color: #9a9a9a; }
+.say textarea:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--ground); }
 .say.live textarea { background: var(--ground); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.say.live [data-mic] { animation: live 1.2s ease-in-out infinite; }
-@keyframes live { 50% { opacity: .55; } }
+.say > .icon-btn { width: 52px; height: 52px; border-radius: 12px; }
+
+#ui-observe[data-view="talk"] .poses { left: var(--pad); top: 50%; bottom: auto; transform: translateY(-50%); flex-direction: column; }
+
+/* 單一角度：問句、換一題、說話列，下面是這個角度的紀錄 */
+.prompt { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 14px; }
+.prompt .ask-q { flex: 1; margin: 0; font-size: 22px; font-weight: 700; line-height: 1.45; }
+.prompt .icon-btn { border-radius: 12px; background: var(--tone); }
+.prompt .icon-btn:hover { background: var(--tone-2); }
+.note.tidying .note-text { color: var(--muted); animation: tidying 1.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chip.tidying .chip-text, .chip.tidying .chip-tag, .note.tidying .note-text, .mic.on, .ring .node.got, .ring .node.nudge { animation: none; }
+}
 
 .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
 
-.entry { display: flex; gap: 8px; align-items: stretch; }
-.field { flex: 1; min-width: 0; display: flex; align-items: flex-start; background: var(--tone); }
-.entry textarea {
-  flex: 1;
-  min-width: 0;
-  padding: 12px 14px 12px 8px;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  resize: none;
-  line-height: 1.6;
-}
-.entry textarea:first-child { padding-left: 14px; }
-.entry textarea:focus-visible { outline: none; }
-.entry .icon-btn { height: auto; }
 textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
-
-.stem { display: flex; flex: none; padding: 4px 0 0 6px; }
-.stem button {
-  height: 44px;
-  padding: 0 8px;
-  color: var(--muted);
-  white-space: nowrap;
-  transition: color .12s, background-color .12s;
-}
-.stem button:hover { background: var(--tone-2); color: var(--ink); }
-.stem button[aria-checked="true"] {
-  color: var(--ink);
-  font-weight: 700;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 6px;
-}
 
 .notes { margin-top: 16px; }
 .note { padding: 10px 0; border-top: 1px solid var(--rule); }
@@ -860,7 +872,11 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
     padding: 0 var(--pad) 16px;
   }
   .node { height: 44px; padding: 0 16px; font-size: 16px; }
-  .ask-q { font-size: 20px; }
+  .prompt .ask-q { font-size: 19px; }
+  .mic { width: 56px; height: 56px; }
+  .say { gap: 8px; }
+  .tray { max-height: 88px; }
+  #ui-observe[data-view="talk"] .poses { left: 50%; top: calc(var(--top) + 4px); transform: translateX(-50%); flex-direction: row; }
   .poses { left: 50%; bottom: auto; top: calc(50vh - 70px); }
 
   body[data-mode="write"] #ui-write { padding-left: var(--pad); padding-right: var(--pad); }

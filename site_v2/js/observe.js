@@ -1,14 +1,12 @@
 import * as THREE from 'three';
-import { buildAsset, defaultPose } from './models/index.js';
-import { ANGLES, linkHints } from './data/prompts.js';
+import { buildAsset, defaultPose, getAsset } from './models/index.js';
+import { ANGLES, SOURCES, questionsFor, linkHints } from './data/prompts.js';
 import { store, uid, esc } from './store.js';
 import { thumb } from './thumbs.js';
 import { ICON } from './icons.js';
 import { shadowMaterial, fillShadow, castOnFloor } from './shadow.js';
 import { segment, createRecognizer, speechSupported } from './speech.js';
-
-/** 觀察步驟一次問一句：把各角度的問句攤平成一列，回答直接記到那一句的角度 */
-const QS = ANGLES.flatMap((a) => a.asks.map((ask) => ({ angle: a, ask })));
+import { apiState, refreshSession, tidyNotes } from './api.js';
 
 const SHADOW = new THREE.Color('#ededed');
 const shadowMat = shadowMaterial(SHADOW.clone());
@@ -24,21 +22,48 @@ export function floorOf(out, tilt, model, gap = 0) {
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const TURN = (Math.PI * 2) / 90; // 環每 90 秒轉一圈
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+const PAUSE = 2000; // 收音時停這麼久，就把這一段話送去整理
+const NUDGE = 15; // 這麼多秒沒說話，讓一個還空著的角度亮一下
 
-/** 環狀畫面裡物件的位置與大小；素材庫的點選動畫以這裡為終點 */
-export function ringPose(stage) {
+/**
+ * 環狀畫面可用的空間：標題列以下、底部（觀察步驟是說話列和兩排句子，聯想步驟是步驟列）以上。
+ * 數字跟 app.css 的 --top、--bottom、.talk、.tray、.mic 對齊。
+ */
+function ringSpace(stage, talk, poses) {
   const narrow = stage.W < 760;
-  // 物件往上放一點，下方留給說話的輸入列和還沒分類的句子
-  return { x: 0, y: narrow ? 0.9 : 0.55, size: narrow ? 2.1 : 3.0 };
+  let top = (narrow ? 60 : 76) + 8;
+  // 窄螢幕的姿勢鈕在標題列下方
+  if (narrow && talk && poses) top += 76;
+  const bottom = stage.H - 64 - (talk ? 12 + (narrow ? 56 : 64) + 12 + 92 + 12 : 8);
+  const cy = (top + bottom) / 2;
+  // 角度按鈕半高 26、上下浮動 6，整顆按鈕都要留在空間內
+  const ry = Math.max(40, Math.min(narrow ? stage.H * 0.21 : Math.min(stage.H * 0.26, 250), (bottom - top) / 2 - 32));
+  const rx = narrow ? stage.W * 0.36 : Math.min(stage.W * 0.34, 480);
+  return { cy, ry, rx };
+}
+
+/** 環狀畫面裡物件的位置與大小：物件在環的正中間，大小不超過環的高度；素材庫的點選動畫以這裡為終點 */
+export function ringPose(stage, talk = true, poses = false) {
+  const narrow = stage.W < 760;
+  const { cy, ry } = ringSpace(stage, talk, poses);
+  const unit = stage.viewH / stage.H; // 一個螢幕像素是多少世界單位
+  const size = Math.min(narrow ? 2.1 : 2.8, ry * 1.25 * unit);
+  return { x: 0, y: (0.5 - cy / stage.H) * stage.viewH, size };
+}
+
+/** 單一角度的畫面：物件在左半邊（窄螢幕在上半部），右邊是問句和這個角度的紀錄 */
+function focusPose(stage) {
+  const narrow = stage.W < 760;
+  return { x: narrow ? 0 : -stage.viewW * 0.2, y: narrow ? 2.6 : 0.1, size: narrow ? 2.3 : 4.0 };
 }
 
 const angleOf = (id) => ANGLES.find((a) => a.id === id);
-/** 紀錄前的小標：只有一句的角度不標；舊資料的來源對不上現在的切換鈕也不標 */
-const tagOf = (a, id) => (a.asks.length > 1 ? a.asks.find((x) => x.id === id)?.name : '') || '';
 
 export function createObserve(stage, { el, go }) {
   const root = new THREE.Group();
   root.visible = false;
+  // 有本機伺服器且已登入，說的話才交給 AI 整理
+  void refreshSession();
   stage.scene.add(root);
 
   const holder = new THREE.Group();
@@ -52,12 +77,9 @@ export function createObserve(stage, { el, go }) {
   let asset = null;
   let step = 'observe';
   let angle = null; // null：環狀
-  let source = 'seen';
-  // source 是上次選的切換鈕；換到沒有這個鈕的角度，就用該角度的第一句
-  const askOf = (a) => a.asks.find((x) => x.id === source) || a.asks[0];
-  const noteSource = () => askOf(angleOf(angle)).id;
   let lastT = 0;
   let hint = null; // 聯想提示：{ note, i }，把「像…」換成第 i 句問句
+  const asked = {}; // 每個角度現在顯示第幾句問句
   let model = null;
   let zoom = 1;
   let touched = false;
@@ -72,6 +94,7 @@ export function createObserve(stage, { el, go }) {
   let pinch = null;
 
   const ringHash = () => `#/a/${asset.id}/${step}`;
+  const talking = () => root.visible && step === 'observe';
 
   function setModel() {
     if (model) {
@@ -96,17 +119,10 @@ export function createObserve(stage, { el, go }) {
   }
 
   function place(snap) {
-    const narrow = stage.W < 760;
-    if (angle) {
-      target.x = narrow ? 0 : -stage.viewW * 0.2;
-      target.y = narrow ? 2.6 : 0.1;
-      target.size = (narrow ? 2.3 : 4.0) * zoom;
-    } else {
-      const p = ringPose(stage);
-      target.x = p.x;
-      target.y = p.y;
-      target.size = p.size * zoom;
-    }
+    const p = angle ? focusPose(stage) : ringPose(stage, step === 'observe', !!asset.poses);
+    target.x = p.x;
+    target.y = p.y;
+    target.size = p.size * zoom;
     if (snap === true || stage.reduced) Object.assign(cur, target);
     apply();
     placeRing(0);
@@ -114,11 +130,11 @@ export function createObserve(stage, { el, go }) {
 
   function placeRing(t) {
     if (!ringEl) return;
-    const narrow = stage.W < 760;
     const c = stage.toScreen(target.x, target.y, 0);
     const e = easeOut(open);
-    const rx = (narrow ? stage.W * 0.36 : Math.min(stage.W * 0.34, 480)) * e;
-    const ry = (narrow ? stage.H * 0.21 : Math.min(stage.H * 0.26, 250)) * e;
+    const space = ringSpace(stage, step === 'observe', !!asset.poses);
+    const rx = space.rx * e;
+    const ry = space.ry * e;
     ringEl.style.opacity = Math.min(open * 2, 1);
     nodes.forEach((n, i) => {
       const a = phase - (1 - e) * 1.4 + (i * Math.PI * 2) / nodes.length;
@@ -136,36 +152,120 @@ export function createObserve(stage, { el, go }) {
       <nav class="ring" aria-label="角度">
         ${ANGLES.map((a) => {
           const own = notes.filter((x) => x.angle === a.id);
-          const dim = step === 'link' && !own.length;
+          const dim = !own.length;
           // 聯想步驟顯示這個角度的聯想數，看得出聯想集中在哪幾個角度
           const n = step === 'link' ? own.reduce((sum, x) => sum + x.links.length, 0) : own.length;
           const href = `#/a/${asset.id}/${dim ? 'observe' : step}/${a.id}`;
-          return `<a class="node${n ? ' has' : ''}${dim ? ' dim' : ''}" href="${href}">${a.name}${n ? `<span class="num">${n}</span>` : ''}</a>`;
+          return `<a class="node${n ? ' has' : ''}${dim ? ' dim' : ''}" data-angle="${a.id}" href="${href}">${a.name}${n ? `<span class="num">${n}</span>` : ''}</a>`;
         }).join('')}
       </nav>`;
   }
 
-  /* ---------- 一問一答：一次一句問句，說出來或打字回答 ---------- */
+  /* ---------- 說：自由說或打字，句子交給 AI 歸到角度 ---------- */
 
-  const asking = () => step === 'observe' && !angle;
-  let qi = 0; // 現在問到第幾句
-  let draft = ''; // 這一句還沒送出的回答
-  const answersOf = (q, id = asset.id) => store.notes(id).filter((n) => n.angle === q.angle.id && n.source === q.ask.id);
+  const landing = new Set(); // 正要飛進角度的句子：飛完就從說話列上方收走
+  let draft = ''; // 打字框裡還沒送出的字
+  const tidying = new Set(); // 等 AI 整理中的句子 id
+  let idle = 0; // 多久沒說話
 
-  /** 回答切成句子，記到這一句問句的角度和子項 */
-  function commit(text, q, assetId, via) {
-    const added = segment(text).map((t) => ({ id: uid(), angle: q.angle.id, text: t, source: q.ask.id, via, links: [] }));
+  /** 一段話先照標點切成句子存起來；在環狀畫面說的還沒分角度，在單一角度裡說的先放進這個角度。能連上 AI 就再交給 AI 整理 */
+  function commit(text, ctx, via) {
+    const added = segment(text).map((t) => ({ id: uid(), angle: ctx.angle, text: t, source: null, via, links: [] }));
     if (!added.length) return;
-    store.notes(assetId).push(...added);
+    store.notes(ctx.assetId).push(...added);
     store.save();
+    awake();
+    if (apiState.enabled && apiState.signedIn) void tidy(added, text, ctx, via);
   }
 
-  // 收音時說的話先全部留在輸入框，想到一半停下來，話不會被切走
-  const PAUSE = 2500; // 停這麼久再開口，才算換一句
-  let spoken = '';
-  let lastHeard = 0;
-  let midway = false; // 這一段話已經開始
-  let after = null; // 收音停止後要做的事：{ q, assetId, to, resume }
+  async function tidy(added, text, ctx, via) {
+    const before = added.map((n) => [n.text, n.angle]);
+    added.forEach((n) => tidying.add(n.id));
+    let sentences = null;
+    try {
+      sentences = await tidyNotes({ asset: getAsset(ctx.assetId)?.name || ctx.assetId, angle: ctx.angle || '', text: text.trim().slice(0, 400), fix: via === 'voice' });
+    } catch { /* 連不上或額度用完：保留原本切好的句子 */ }
+    added.forEach((n) => tidying.delete(n.id));
+    const notes = store.notes(ctx.assetId);
+    const at = added.map((n) => notes.indexOf(n));
+    // 等待期間學生改過、刪掉、拖到別的角度或拿去聯想的句子，一律保留學生的版本
+    const untouched = at.every((i, k) => i >= 0 && notes[i].text === before[k][0] && notes[i].angle === before[k][1] && !notes[i].links.length);
+    let fresh = [];
+    if (sentences && untouched) {
+      fresh = sentences.map((s) => ({ id: uid(), angle: s.angle, text: s.text, source: s.source, via, ...(via === 'voice' ? { heard: text.trim() } : {}), links: [] }));
+      at.sort((a, b) => b - a).forEach((i) => notes.splice(i, 1));
+      notes.splice(Math.min(...at), 0, ...fresh);
+      store.save();
+    }
+    // 在環狀畫面說的話：句子先留在說話列上方，飛進角度後收走
+    const ids = fresh.map((n) => n.id);
+    const show = ids.length && !ctx.angle && talking() && !angle && asset.id === ctx.assetId;
+    if (show) ids.forEach((id) => landing.add(id));
+    refresh();
+    if (show) fly(ids, () => { ids.forEach((id) => landing.delete(id)); refresh(); });
+  }
+
+  /** 背景整理完重畫，打到一半的字和游標留著；正在改句子時先不重畫 */
+  function refresh() {
+    if (!talking()) return;
+    const active = document.activeElement;
+    if (active && active.matches('.note-text')) return;
+    const ta = el.querySelector('.say textarea');
+    const typing = ta && active === ta;
+    if (ta && !rec.on) draft = ta.value;
+    render();
+    if (typing) {
+      const next = el.querySelector('.say textarea');
+      next.focus();
+      next.setSelectionRange(next.value.length, next.value.length);
+    }
+  }
+
+  /** 句子從說話列飛進它歸到的角度，全部飛完再呼叫 done */
+  function fly(ids, done) {
+    const notes = store.notes(asset.id);
+    let left = ids.length;
+    const finish = () => { if (--left === 0) done(); };
+    ids.forEach((id, i) => {
+      const note = notes.find((n) => n.id === id);
+      const chip = el.querySelector(`.chip[data-note="${id}"]`);
+      const node = note && el.querySelector(`.ring .node[data-angle="${note.angle}"]`);
+      if (!chip || !node) { finish(); return; }
+      if (stage.reduced) { got(node); finish(); return; }
+      const a = chip.getBoundingClientRect();
+      const b = node.getBoundingClientRect();
+      const ghost = chip.cloneNode(true);
+      ghost.className = 'chip ghost';
+      Object.assign(ghost.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px` });
+      document.body.appendChild(ghost);
+      const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+      const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+      const anim = ghost.animate([
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+        { transform: `translate(${dx}px, ${dy}px) scale(.35)`, opacity: 0.2 },
+      ], { duration: 650, delay: i * 140, easing: 'cubic-bezier(.45, 0, .7, .2)', fill: 'both' });
+      // 原本的句子先停在原位，輪到它飛時才藏起來
+      setTimeout(() => { chip.style.visibility = 'hidden'; }, i * 140);
+      anim.onfinish = () => {
+        ghost.remove();
+        const now = el.querySelector(`.ring .node[data-angle="${note.angle}"]`);
+        if (now) got(now);
+        finish();
+      };
+    });
+  }
+
+  function got(node) {
+    node.classList.remove('got');
+    void node.offsetWidth;
+    node.classList.add('got');
+  }
+
+  /** 有動靜就重新計時，亮著的提示收起來 */
+  function awake() {
+    idle = 0;
+    el.querySelectorAll('.node.nudge').forEach((n) => n.classList.remove('nudge'));
+  }
 
   function showSpoken(text) {
     const ta = el.querySelector('.say textarea');
@@ -176,89 +276,146 @@ export function createObserve(stage, { el, go }) {
     ta.scrollTop = ta.scrollHeight;
   }
 
-  function hear() {
-    if (!midway && spoken && Date.now() - lastHeard > PAUSE) spoken += '，';
-    midway = true;
+  // 收音中的話：停一下就送出這一段，麥克風繼續開著
+  let spoken = '';
+  let listening = null; // 開始收音時的畫面：{ assetId, angle }
+  let pauseTimer = null;
+
+  function sendSpoken() {
+    clearTimeout(pauseTimer);
+    const text = spoken;
+    spoken = '';
+    if (listening && text.trim()) commit(text, listening, 'voice');
+    showSpoken('');
+    refresh();
   }
 
   const rec = createRecognizer({
     onInterim(text) {
       if (!rec.on) return;
-      if (text) hear();
+      if (text) { clearTimeout(pauseTimer); awake(); }
       showSpoken(spoken + text);
     },
     onFinal(text) {
-      hear();
       spoken += text;
-      midway = false;
-      lastHeard = Date.now();
       showSpoken(spoken);
+      clearTimeout(pauseTimer);
+      pauseTimer = setTimeout(sendSpoken, PAUSE);
     },
     onState(on) {
-      if (on) { if (root.visible && asking()) render(); return; }
-      // 按停止：說的話留在輸入框，可以改字；按下一題或離開：直接記下來
-      const job = after;
-      after = null;
-      midway = false;
-      if (job) {
-        commit(spoken, job.q, job.assetId, 'voice');
-        draft = '';
-        if (job.to != null) qi = job.to;
-      } else {
-        draft = spoken;
-      }
-      spoken = '';
-      if (root.visible && asking()) render();
-      // 換題時麥克風接著開，學生不用每一題都再按一次
-      if (job && job.resume && root.visible && asking()) listen();
+      if (on) { refresh(); return; }
+      sendSpoken();
+      listening = null;
+      refresh();
     },
   });
 
-  function listen() {
-    spoken = draft;
-    midway = false;
-    rec.start();
-  }
-
-  /** 送出這一句的回答，換到第 to 句 */
-  function moveTo(to) {
+  /** 打字框裡的字送出 */
+  function sendTyped() {
     const ta = el.querySelector('.say textarea');
-    if (rec.on) {
-      after = { q: QS[qi], assetId: asset.id, to, resume: true };
-      rec.stop();
-      return;
-    }
-    commit(ta ? ta.value : draft, QS[qi], asset.id, 'typed');
+    const text = ta ? ta.value : draft;
     draft = '';
-    qi = to;
-    render();
+    if (ta) ta.value = '';
+    if (text.trim()) commit(text, { assetId: asset.id, angle }, 'typed');
   }
 
-  function renderDock(poses) {
-    const q = QS[qi];
-    const said = answersOf(q);
+  function renderSay(label) {
     const mic = speechSupported ? `
-        <button type="button" class="icon-btn${rec.on ? ' solid' : ''}" data-mic aria-pressed="${rec.on}" aria-label="${rec.on ? '停止' : '說'}" title="${rec.on ? '停止' : '說'}">${rec.on ? ICON.stop : ICON.mic}</button>` : '';
+        <button type="button" class="mic${rec.on ? ' on' : ''}" data-mic aria-pressed="${rec.on}" aria-label="${rec.on ? '停止' : '說'}" title="${rec.on ? '停止' : '說'}">${rec.on ? ICON.stop : ICON.mic}</button>` : '';
     return `
-      <div class="dock">
-        ${poses}
-        <div class="ask">
-          <span class="ask-name">${q.angle.name}</span>
-          <p class="ask-q">${esc(q.ask.q)}</p>
-        </div>
-        ${said.length ? `<ul class="said">${said.map((n) => `
-          <li class="note-line">
-            <span class="note-text" contenteditable="plaintext-only" spellcheck="false" data-edit="${n.id}">${esc(n.text)}</span>
+      <form class="say${rec.on ? ' live' : ''}" data-form="say">${mic}
+        <textarea name="text" rows="1" placeholder="打字" aria-label="${esc(label)}"${rec.on ? ' readonly' : ''}></textarea>
+        <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
+      </form>`;
+  }
+
+  function renderTalk(notes) {
+    // 說話列上方只放還沒分到角度的句子（包括等 AI 整理中的）和正要飛進角度的句子
+    const tray = notes.filter((n) => !n.angle || landing.has(n.id));
+    return `
+      <section class="talk" aria-label="說">
+        ${tray.length ? `<ul class="tray">${tray.map((n) => `
+          <li class="chip${n.angle ? '' : ' loose'}${tidying.has(n.id) ? ' tidying' : ''}" data-note="${n.id}"${tidying.has(n.id) ? ' aria-busy="true"' : ''}>
+            <span class="chip-tag">${n.angle ? angleOf(n.angle).name : '未分類'}</span>
+            <span class="chip-text">${esc(n.text)}</span>
             <button type="button" class="icon-btn ghost del" aria-label="刪除" title="刪除" data-del-note="${n.id}">${ICON.close}</button>
           </li>`).join('')}</ul>` : ''}
-        <form class="say${rec.on ? ' live' : ''}" data-form="say">${mic}
-          <textarea name="text" rows="1" aria-label="${esc(q.ask.q)}"${rec.on ? ' readonly' : ''}></textarea>
-          <button type="submit" class="icon-btn solid" aria-label="下一題" title="下一題">${ICON.next}</button>
-        </form>
-        <nav class="dots" aria-label="問句">
-          ${QS.map((x, i) => `<button type="button" class="dot${i === qi ? ' on' : ''}${answersOf(x).length ? ' has' : ''}" data-q="${i}" aria-label="${esc(x.angle.name + '：' + x.ask.q)}"${i === qi ? ' aria-current="true"' : ''}></button>`).join('')}
-        </nav>
-      </div>`;
+        ${renderSay(asset.name)}
+      </section>`;
+  }
+
+  /* ---------- 把句子拖到別的角度 ---------- */
+
+  let drag = null; // { id, x, y, ghost }
+
+  function onChipDown(ev) {
+    const chip = ev.target.closest('.chip');
+    if (!chip || ev.target.closest('button') || ev.button > 0) return;
+    drag = { id: chip.dataset.note, chip, x: ev.clientX, y: ev.clientY, ghost: null };
+    document.addEventListener('pointermove', onChipMove);
+    document.addEventListener('pointerup', onChipUp);
+    document.addEventListener('pointercancel', onChipCancel);
+  }
+
+  function nodeAt(x, y) {
+    const hit = document.elementFromPoint(x, y);
+    return hit && hit.closest('.ring .node[data-angle]');
+  }
+
+  function onChipMove(ev) {
+    if (!drag) return;
+    if (!drag.ghost) {
+      if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 6) return;
+      const r = drag.chip.getBoundingClientRect();
+      drag.dx = drag.x - r.left;
+      drag.dy = drag.y - r.top;
+      drag.ghost = drag.chip.cloneNode(true);
+      drag.ghost.className = 'chip ghost';
+      drag.ghost.style.width = `${r.width}px`;
+      document.body.appendChild(drag.ghost);
+      drag.chip.classList.add('lifted');
+      ringEl && ringEl.classList.add('drop');
+    }
+    drag.ghost.style.left = `${ev.clientX - drag.dx}px`;
+    drag.ghost.style.top = `${ev.clientY - drag.dy}px`;
+    const over = nodeAt(ev.clientX, ev.clientY);
+    nodes.forEach((n) => n.classList.toggle('over', n === over));
+  }
+
+  function endDrag() {
+    document.removeEventListener('pointermove', onChipMove);
+    document.removeEventListener('pointerup', onChipUp);
+    document.removeEventListener('pointercancel', onChipCancel);
+    if (drag && drag.ghost) drag.ghost.remove();
+    if (ringEl) ringEl.classList.remove('drop');
+    nodes.forEach((n) => n.classList.remove('over'));
+    const was = drag;
+    drag = null;
+    return was;
+  }
+
+  function onChipUp(ev) {
+    const d = endDrag();
+    if (!d) return;
+    const note = store.notes(asset.id).find((n) => n.id === d.id);
+    if (!note) return;
+    if (!d.ghost) {
+      // 沒拖動：打開這句所在的角度
+      if (note.angle) go(`#/a/${asset.id}/observe/${note.angle}`);
+      return;
+    }
+    const node = nodeAt(ev.clientX, ev.clientY);
+    if (node && node.dataset.angle !== note.angle) {
+      note.angle = node.dataset.angle;
+      store.save();
+    }
+    render();
+    if (node) got(el.querySelector(`.ring .node[data-angle="${node.dataset.angle}"]`));
+  }
+
+  function onChipCancel() {
+    endDrag();
+    render();
   }
 
   /* ---------- 聯想提示：按了才出現的類別問句 ---------- */
@@ -274,23 +431,24 @@ export function createObserve(stage, { el, go }) {
     el.querySelector(`.link-form[data-note="${noteId}"]`).like.focus();
   }
 
-  /* ---------- 填寫 ---------- */
+  /* ---------- 單一角度 ---------- */
+
+  const questionOf = () => {
+    const qs = questionsFor(angle, asset);
+    return { q: qs[(asked[angle] || 0) % qs.length], more: qs.length > 1 };
+  };
 
   function renderFocus(notes, project) {
     const current = angleOf(angle);
-    const ask = askOf(current);
     const list = notes.filter((n) => n.angle === angle);
+    const { q, more } = questionOf();
 
     const entry = step === 'observe' ? `
-      <form class="entry" data-form="note">
-        <div class="field">
-          ${current.asks.length > 1 ? `<div class="stem" role="radiogroup" aria-label="${current.name}">
-            ${current.asks.map((s) => `<button type="button" role="radio" aria-checked="${ask.id === s.id}" data-source="${s.id}">${s.name}</button>`).join('')}
-          </div>` : ''}
-          <textarea name="text" rows="2" placeholder="${esc(ask.q)}" aria-label="${esc(ask.q)}"></textarea>
-        </div>
-        <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
-      </form>` : '';
+      <div class="prompt">
+        <p class="ask-q">${esc(q)}</p>
+        ${more ? `<button type="button" class="icon-btn" aria-label="換一題" title="換一題" data-ask-next>${ICON.shuffle}</button>` : ''}
+      </div>
+      ${renderSay(q)}` : '';
 
     const rows = list.map((n) => {
       const links = step === 'link' ? `
@@ -311,9 +469,9 @@ export function createObserve(stage, { el, go }) {
           </li>
         </ul>` : '';
       return `
-        <li class="note">
+        <li class="note${tidying.has(n.id) ? ' tidying' : ''}"${tidying.has(n.id) ? ' aria-busy="true"' : ''}>
           <div class="note-line">
-            ${tagOf(current, n.source) ? `<span class="note-src">${tagOf(current, n.source)}</span>` : ''}
+            ${SOURCES[n.source] ? `<span class="note-src">${SOURCES[n.source]}</span>` : ''}
             <span class="note-text" contenteditable="plaintext-only" spellcheck="false" data-edit="${n.id}">${esc(n.text)}</span>
             <button type="button" class="icon-btn ghost del" aria-label="刪除" title="刪除" data-del-note="${n.id}">${ICON.close}</button>
           </div>
@@ -328,7 +486,7 @@ export function createObserve(stage, { el, go }) {
       <section class="panel" aria-label="${current.name}">
         <header class="panel-head">
           <h2 class="node on">${current.name}</h2>
-          <a class="icon-btn" href="${ringHash()}" aria-label="關閉" title="關閉">${ICON.close}</a>
+          <a class="icon-btn" href="${ringHash()}" aria-label="收起" title="收起">${ICON.minus}</a>
         </header>
         ${entry}
         <ul class="notes">${rows}</ul>
@@ -349,38 +507,25 @@ export function createObserve(stage, { el, go }) {
         }).join('')}
       </div>` : '';
 
-    el.dataset.view = angle ? 'focus' : step === 'observe' ? 'ask' : 'ring';
+    el.dataset.view = angle ? 'focus' : step === 'observe' ? 'talk' : 'ring';
     // 重畫會移除正在編輯的句子，這時觸發的 focusout 不要拿舊字蓋掉剛改好的資料
     quiet = true;
     if (angle) el.innerHTML = renderFocus(notes, project) + poses;
-    else if (step === 'observe') el.innerHTML = renderDock(poses);
+    else if (step === 'observe') el.innerHTML = renderRing(notes) + renderTalk(notes) + poses;
     else el.innerHTML = renderRing(notes) + poses;
     quiet = false;
-    if (asking()) showSpoken(rec.on ? spoken : draft);
+    showSpoken(rec.on ? spoken : draft);
     ringEl = el.querySelector('.ring');
     nodes = ringEl ? [...ringEl.children] : [];
     placeRing(lastT);
   }
   let quiet = false;
 
-  /** 離開填寫畫面前，把還沒送出的文字存成紀錄 */
+  /** 離開畫面前，打字框裡的字送出；還在收音就停下來，停止後送出 */
   function flush() {
     if (!asset) return;
-    // 輸入框裡還沒送出的回答記到現在這一句；還在收音就等停止後再記
-    if (rec.on) {
-      after = { q: QS[qi], assetId: asset.id, to: null, resume: false };
-      rec.stop();
-    } else {
-      const say = el.querySelector('.say textarea');
-      if (say) commit(say.value, QS[qi], asset.id, 'typed');
-      draft = '';
-    }
-    if (!angle) return;
-    const ta = el.querySelector('.entry textarea');
-    const text = ta ? ta.value.trim() : '';
-    if (!text) return;
-    store.notes(asset.id).push({ id: uid(), angle, text, source: noteSource(), links: [] });
-    store.save();
+    if (rec.on) rec.stop();
+    else if (step === 'observe') sendTyped();
   }
 
   function onSubmit(ev) {
@@ -388,14 +533,10 @@ export function createObserve(stage, { el, go }) {
     const f = ev.target;
     const notes = store.notes(asset.id);
     if (f.dataset.form === 'say') {
-      moveTo((qi + 1) % QS.length);
-    } else if (f.dataset.form === 'note') {
-      const text = f.text.value.trim();
-      if (!text) return;
-      notes.push({ id: uid(), angle, text, source: noteSource(), links: [] });
-      store.save();
+      if (rec.on) { rec.stop(); return; }
+      sendTyped();
       render();
-      el.querySelector('.entry textarea').focus();
+      el.querySelector('.say textarea').focus();
     } else if (f.dataset.form === 'link') {
       const like = f.like.value.trim().replace(/^像/, '');
       if (!like) { f.like.focus(); return; }
@@ -413,28 +554,29 @@ export function createObserve(stage, { el, go }) {
     }
   }
 
-  function setSource(id) {
-    source = id;
-    const { q } = askOf(angleOf(angle));
-    el.querySelectorAll('.stem button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.source === id)));
-    const ta = el.querySelector('.entry textarea');
-    ta.placeholder = q;
-    ta.setAttribute('aria-label', q);
-    ta.focus();
-  }
-
   function onClick(ev) {
     const b = ev.target.closest('button');
     if (!b) return;
     const d = b.dataset;
-    if (d.q) { moveTo(Number(d.q)); return; }
     if ('mic' in d) {
       if (rec.on) { rec.stop(); return; }
-      draft = b.form.text.value.trim();
-      listen();
+      // 打到一半的字先送出，再開始收音
+      sendTyped();
+      listening = { assetId: asset.id, angle };
+      spoken = '';
+      awake();
+      rec.start();
       return;
     }
-    if (d.source) { setSource(d.source); return; }
+    if ('askNext' in d) {
+      asked[angle] = (asked[angle] || 0) + 1;
+      const { q } = questionOf();
+      el.querySelector('.prompt .ask-q').textContent = q;
+      el.querySelector('.say textarea').setAttribute('aria-label', q);
+      return;
+    }
+    const notes = store.notes(asset.id);
+    const project = store.project(asset.id);
     if (d.hint) { nextHint(d.hint); return; }
     if (d.pick) { project.pick = d.pick; store.save(); render(); return; }
     if (d.pose) { project.pose = d.pose; store.save(); setModel(); render(); return; }
@@ -456,9 +598,13 @@ export function createObserve(stage, { el, go }) {
 
   function onKey(ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
-      if (ev.target.matches('.entry textarea, .say textarea')) { ev.preventDefault(); ev.target.form.requestSubmit(); }
+      if (ev.target.matches('.say textarea')) { ev.preventDefault(); ev.target.form.requestSubmit(); }
       if (ev.target.matches('.note-text')) { ev.preventDefault(); ev.target.blur(); }
     }
+  }
+
+  function onInput(ev) {
+    if (ev.target.matches('.say textarea')) awake();
   }
 
   function onEsc(ev) {
@@ -537,9 +683,18 @@ export function createObserve(stage, { el, go }) {
 
       if (ringEl && !stage.reduced) {
         open = Math.min(open + dt / 0.7, 1);
-        const held = ringEl.matches(':hover') || ringEl.contains(document.activeElement);
+        const held = drag || ringEl.matches(':hover') || ringEl.contains(document.activeElement);
         if (!held) phase += dt * TURN;
         placeRing(t);
+      }
+
+      // 一段時間沒說話，讓一個還空著的角度亮一下
+      if (ringEl && step === 'observe' && !angle && !rec.on) {
+        idle += dt;
+        if (idle > NUDGE && !ringEl.querySelector('.nudge')) {
+          const empty = ringEl.querySelector('.node.dim');
+          if (empty) empty.classList.add('nudge');
+        }
       }
     },
     resize: () => place(true),
@@ -552,10 +707,10 @@ export function createObserve(stage, { el, go }) {
       if ((ang || null) !== angle || !same) hint = null;
       angle = ang || null;
       if (!angle && !wasRing) open = stage.reduced ? 1 : 0;
+      idle = 0;
       if (!same) {
-        // 從第一句還沒回答的問句開始
-        qi = Math.max(0, QS.findIndex((q) => !answersOf(q, a.id).length));
         draft = '';
+        landing.clear();
         zoom = 1;
         touched = false;
         tilt.rotation.x = 0.32;
@@ -576,15 +731,17 @@ export function createObserve(stage, { el, go }) {
         el.addEventListener('submit', onSubmit);
         el.addEventListener('click', onClick);
         el.addEventListener('keydown', onKey);
+        el.addEventListener('input', onInput);
         el.addEventListener('focusout', onBlur);
+        el.addEventListener('pointerdown', onChipDown);
         document.addEventListener('keydown', onEsc);
       }
       render();
       place(!same);
-      if (angle && step === 'observe') el.querySelector('.entry textarea').focus();
     },
     leave() {
       flush();
+      endDrag();
       root.visible = false;
       pointers.clear();
       const c = stage.canvas;
@@ -597,7 +754,9 @@ export function createObserve(stage, { el, go }) {
       el.removeEventListener('submit', onSubmit);
       el.removeEventListener('click', onClick);
       el.removeEventListener('keydown', onKey);
+      el.removeEventListener('input', onInput);
       el.removeEventListener('focusout', onBlur);
+      el.removeEventListener('pointerdown', onChipDown);
       document.removeEventListener('keydown', onEsc);
       el.innerHTML = '';
       ringEl = null;

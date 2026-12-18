@@ -1,2 +1,8 @@
 .playwright-mcp/
 artifacts/model-review/*.json
+.env
+.env.*
+!.env.example
+.runtime/
+node_modules/
+coverage/

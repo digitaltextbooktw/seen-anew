@@ -10,6 +10,7 @@ export const ICON = {
   mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>'),
   stop: svg('<rect x="7" y="7" width="10" height="10" fill="currentColor"/>'),
   plus: svg('<path d="M12 5v14"/><path d="M5 12h14"/>'),
+  minus: svg('<path d="M5 12h14"/>'),
   undo: svg('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="M8 5L4 9l4 4"/>'),
   redo: svg('<path d="M20 9H10a5 5 0 0 0 0 10h6"/><path d="M16 5l4 4-4 4"/>'),
   pose: svg('<circle cx="12" cy="5" r="2"/><path d="M12 7v7"/><path d="M6 10l6-1 6 1"/><path d="M8 21l4-7 4 7"/>'),
