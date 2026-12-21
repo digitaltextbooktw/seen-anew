@@ -1,0 +1,292 @@
+import * as THREE from 'three';
+
+/**
+ * 課文裡的棉花糖機：底座（裡面是馬達）、中央的加熱頭（課文的「神祕的黑洞」）、
+ * 鋁片圍成的集糖槽（「圓形劇場」）、透明防風玻璃。
+ * 每個部位用自己的材質，才能單獨亮起來。
+ * update() 收到的進度都是 0→1：pour 倒糖、heat 加熱、spin 旋轉、collect 收集、lift 拿起來。
+ */
+
+const TAU = Math.PI * 2;
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+const lerp = (a, b, t) => a + (b - a) * t;
+
+const flat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 1, metalness: 0, ...extra });
+const lathe = (pts, m, seg = 32) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg), m);
+
+export const HOLE_Y = 1.045; // 加熱頭頂面的高度
+const SUGAR_N = 28;
+const THREAD_N = 40;
+const GLOW = new THREE.Color('#ffc93c');
+const HEAT = new THREE.Color('#ff7a2a');
+const BLACK = new THREE.Color('#000000');
+
+/** 銅勺：勺面朝上，握柄往 +x */
+export function makeSpoon(spoonMat = flat('#b98a5a', { side: THREE.DoubleSide }), sugarMat = flat('#ffffff')) {
+  const spoon = new THREE.Group();
+  const cup = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 6, 0, TAU, Math.PI / 2, Math.PI / 2), spoonMat);
+  cup.scale.y = 0.6;
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.8, 6), spoonMat);
+  handle.rotation.z = Math.PI / 2;
+  handle.position.x = 0.55;
+  const mound = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), sugarMat);
+  mound.scale.set(1, 0.42, 1);
+  mound.position.y = -0.01;
+  spoon.add(cup, handle, mound);
+  return { spoon, mound };
+}
+
+export function createMachine() {
+  const group = new THREE.Group();
+
+  const m = {
+    base: flat('#bdb6aa'),
+    panel: flat('#8f887d'),
+    head: flat('#5d5853'),
+    hole: flat('#151515'),
+    bowl: flat('#c9cfd4', { side: THREE.DoubleSide }),
+    shield: flat('#cfe6ee', { transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }),
+    sugar: flat('#ffffff'),
+    liquid: flat('#f1dfa4', { transparent: true, opacity: 0.85 }),
+    haze: flat('#ffffff', { transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+    thread: new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }),
+    stick: flat('#c9ac7e'),
+    candy: flat('#fbf7f2'),
+    spoon: flat('#b98a5a', { side: THREE.DoubleSide }),
+  };
+
+  /* ---------- 底座與馬達 ---------- */
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.02, 0.62, 20), m.base);
+  base.position.y = 0.31;
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.06), m.panel);
+  panel.position.set(0, 0.3, 0.98);
+  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 10), flat('#151515'));
+  knob.rotation.x = Math.PI / 2;
+  knob.position.set(0.1, 0.3, 1.02);
+  group.add(base, panel, knob);
+
+  /* ---------- 集糖槽：鋁片圍成一圈 ---------- */
+  const bowl = lathe([[0.3, 0.645], [1.28, 0.645], [1.33, 0.7], [1.38, 1.3], [1.44, 1.34]], m.bowl, 36);
+  group.add(bowl);
+
+  /* ---------- 加熱頭：會轉 ---------- */
+  const spinner = new THREE.Group();
+  spinner.position.y = 0.62;
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.24, 10), m.head);
+  column.position.y = 0.12;
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.28, 0.2, 14), m.head);
+  head.position.y = 0.32;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 6, 18), m.head);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.42;
+  const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.02, 18), m.hole);
+  hole.position.y = 0.415;
+  // 側面的小孔：轉起來看得出在轉
+  for (let i = 0; i < 6; i++) {
+    const dot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.02), m.hole);
+    const a = (i / 6) * TAU;
+    dot.position.set(Math.cos(a) * 0.315, 0.32, Math.sin(a) * 0.315);
+    dot.rotation.y = -a + Math.PI / 2;
+    spinner.add(dot);
+  }
+  spinner.add(column, head, rim, hole);
+  group.add(spinner);
+
+  /* ---------- 防風玻璃 ---------- */
+  const shield = lathe([[1.46, 1.34], [1.53, 2.02]], m.shield, 36);
+  shield.renderOrder = 2;
+  group.add(shield);
+
+  /* ---------- 糖：砂糖粒、糖液、糖絲、集糖槽裡的一圈糖絲 ---------- */
+  const sugar = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.034, 0), m.sugar, SUGAR_N);
+  sugar.frustumCulled = false;
+  const grains = Array.from({ length: SUGAR_N }, (_, i) => {
+    const a = i * 2.39996;
+    const r = 0.04 + 0.15 * Math.sqrt((i + 0.5) / SUGAR_N);
+    return {
+      delay: 0.3 + (i / SUGAR_N) * 0.28,
+      from: new THREE.Vector3(0.22 + Math.sin(i * 7.1) * 0.05, 1.42, Math.cos(i * 5.3) * 0.05),
+      to: new THREE.Vector3(Math.cos(a) * r, HOLE_Y + 0.02 + (i % 3) * 0.012, Math.sin(a) * r),
+      spin: i * 1.3,
+    };
+  });
+  group.add(sugar);
+
+  const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.025, 18), m.liquid);
+  liquid.position.y = HOLE_Y + 0.01;
+  liquid.visible = false;
+  group.add(liquid);
+
+  const threads = new THREE.Group();
+  const threadLines = Array.from({ length: THREAD_N }, (_, i) => {
+    const pts = [];
+    const a0 = (i / THREAD_N) * TAU;
+    const y0 = HOLE_Y - 0.06 + (i % 5) * 0.03;
+    const steps = 24;
+    for (let k = 0; k <= steps; k++) {
+      const s = k / steps;
+      const r = 0.34 + s * 0.98;
+      // 甩出去的糖絲往後拖成螺旋，高度上下飄
+      const a = a0 - s * 1.5;
+      const y = y0 + Math.sin(s * 5 + i) * 0.05 + s * 0.04;
+      pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+    }
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m.thread);
+    line.userData = { at: (i * 0.618) % 1 * 0.7, n: steps + 1 };
+    threads.add(line);
+    return line;
+  });
+  threads.visible = false;
+  group.add(threads);
+
+  const haze = lathe([[0.62, 0.7], [1.12, 0.72], [1.33, 0.86], [1.34, 1.18], [1.12, 1.22], [0.85, 1.05], [0.62, 0.7]], m.haze, 36);
+  haze.renderOrder = 1;
+  group.add(haze);
+
+  /* ---------- 木棒與棉花糖 ---------- */
+  // 木棒尖端在 y=0，往上是手拿的地方；拿起來時整支翻過來，棉花糖朝上
+  const stick = new THREE.Group();
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 1.5, 6), m.stick);
+  rod.position.y = 0.75;
+  // 棉花糖：一顆顆小雲朵沿著橢球表面排開，三種米白交錯，看起來蓬蓬的
+  const candy = new THREE.Group();
+  const candyMats = [m.candy, flat('#f1ebe3'), flat('#e7e0d7')];
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.3, 1), m.candy);
+  core.position.y = 0.3;
+  core.scale.set(1, 1.15, 1);
+  candy.add(core);
+  const PUFFS = 22;
+  for (let i = 0; i < PUFFS; i++) {
+    const v = 1 - (2 * (i + 0.5)) / PUFFS;
+    const ring = Math.sqrt(1 - v * v);
+    const a = i * 2.39996;
+    const r = 0.12 + ((i * 37) % 7) * 0.014;
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), candyMats[i % 3]);
+    puff.position.set(Math.cos(a) * ring * 0.32, 0.3 + v * 0.36, Math.sin(a) * ring * 0.32);
+    candy.add(puff);
+  }
+  stick.add(rod, candy);
+  stick.visible = false;
+  group.add(stick);
+
+  /* ---------- 銅勺：倒糖時用，拖動的那支在 lesson.js ---------- */
+  const { spoon, mound } = makeSpoon(m.spoon, m.sugar);
+  spoon.visible = false;
+  group.add(spoon);
+
+  /* ---------- 亮起來的部位 ---------- */
+  const PARTS = {
+    spinner: [m.head, m.hole],
+    bowl: [m.bowl],
+    shield: [m.shield],
+    stick: [m.stick],
+    all: [m.base, m.panel, m.head, m.bowl, m.shield],
+  };
+  const lit = [m.base, m.panel, m.head, m.hole, m.bowl, m.shield, m.stick];
+  let highlight = null;
+
+  let speed = 0;
+  const _m = new THREE.Matrix4();
+  const _q = new THREE.Quaternion();
+  const _p = new THREE.Vector3();
+  const _s = new THREE.Vector3();
+  const _e = new THREE.Euler();
+
+  function update(dt, t, st) {
+    const { pour = 0, heat = 0, spin = 0, collect = 0, lift = 0, active = null, stickAngle = null, stickReady = false } = st;
+
+    /* 部位亮起來：目標部位一明一暗；加熱時加熱頭泛紅 */
+    const pulse = 0.5 + 0.5 * Math.sin(t * 6);
+    const on = new Set(highlight ? PARTS[highlight] : []);
+    lit.forEach((mat) => {
+      if (on.has(mat)) { mat.emissive.copy(GLOW); mat.emissiveIntensity = 0.2 + 0.35 * pulse; }
+      else { mat.emissive.copy(BLACK); mat.emissiveIntensity = 0; }
+    });
+    const glow = active === 'heat' ? 0.35 + 0.25 * pulse : heat > 0 && spin === 0 ? 0.18 * heat : 0;
+    if (glow && !on.has(m.head)) { m.head.emissive.copy(HEAT); m.head.emissiveIntensity = glow; }
+
+    /* 加熱頭轉速：按住旋轉或收集時轉快，放開後慢下來；糖絲還在飛時保持慢轉 */
+    const want = active === 'spin' || active === 'collect' ? 16 : spin > 0 && lift < 1 ? 2.5 : 0;
+    speed = lerp(speed, want, Math.min(dt * 3, 1));
+    spinner.rotation.y += speed * dt;
+
+    /* 銅勺：移進來、傾倒、移出去 */
+    spoon.visible = pour > 0 && pour < 1;
+    if (spoon.visible) {
+      const inP = ease(clamp01(pour / 0.2));
+      const outP = ease(clamp01((pour - 0.78) / 0.22));
+      const tip = clamp01((pour - 0.2) / 0.2) * (1 - outP);
+      spoon.position.set(0.22 + outP * 0.9, lerp(1.9, 1.48, inP) + outP * 1.2, 0);
+      spoon.rotation.set(tip * 1.5, 0, 0);
+      mound.scale.setScalar(1 - clamp01((pour - 0.3) / 0.3));
+      mound.scale.y *= 0.42;
+    }
+
+    /* 砂糖粒：從勺子落進加熱頭，加熱後縮小融化 */
+    const melt = clamp01(heat);
+    for (let i = 0; i < SUGAR_N; i++) {
+      const g = grains[i];
+      const f = clamp01((pour - g.delay) / 0.16);
+      let sc = f > 0 ? 1 - melt : 0;
+      if (spin > 0) sc = 0;
+      if (f < 1) {
+        _p.lerpVectors(g.from, g.to, f);
+        _p.y += Math.sin(f * Math.PI) * 0.06;
+      } else {
+        _p.copy(g.to);
+        _p.y -= melt * 0.015;
+      }
+      // 砂糖粒跟著加熱頭一起轉
+      if (f >= 1) _p.applyAxisAngle(THREE.Object3D.DEFAULT_UP, spinner.rotation.y);
+      _q.setFromEuler(_e.set(g.spin, g.spin * 0.7, 0));
+      _s.setScalar(sc);
+      _m.compose(_p, _q, _s);
+      sugar.setMatrixAt(i, _m);
+    }
+    sugar.instanceMatrix.needsUpdate = true;
+
+    /* 糖液：融化時出現，被甩成糖絲後變少 */
+    liquid.visible = heat > 0 && spin < 1;
+    if (liquid.visible) {
+      const k = Math.max(0.05, melt * (1 - spin * 0.85));
+      liquid.scale.set(k, 1, k);
+    }
+
+    /* 糖絲：轉起來一根一根甩出去，收集時被捲走 */
+    threads.visible = spin > 0 && collect < 1;
+    if (threads.visible) {
+      threads.rotation.y += speed * dt * 0.55;
+      threadLines.forEach((line) => {
+        const { at, n } = line.userData;
+        const k = clamp01((spin - at) / 0.3);
+        line.visible = k > 0;
+        line.geometry.setDrawRange(0, Math.max(2, Math.round(n * k)));
+      });
+      m.thread.opacity = 0.9 * (1 - collect);
+    }
+    m.haze.opacity = 0.62 * clamp01(spin * 1.2) * (1 - collect);
+    haze.visible = m.haze.opacity > 0.01;
+
+    /* 木棒：沿著槽邊繞三圈，棉花糖越捲越大；收好後翻過來拿到機器上方 */
+    stick.visible = collect > 0 || active === 'collect' || stickReady;
+    if (stick.visible) {
+      const L = ease(clamp01(lift));
+      const a = stickAngle ?? collect * TAU * 3 + 0.6;
+      const r = 0.82 * (1 - L);
+      stick.position.set(Math.cos(a) * r, lerp(0.82, 2.75, L), Math.sin(a) * r);
+      stick.rotation.set(L * Math.PI, 0, (1 - L) * 0.22 * Math.cos(a));
+      stick.rotation.x += (1 - L) * 0.22 * -Math.sin(a);
+      candy.scale.setScalar((0.18 + 0.82 * Math.pow(clamp01(collect), 0.7)) * (1 + 0.2 * L));
+      candy.visible = collect > 0;
+      if (L >= 1) candy.rotation.y += dt * 0.4;
+    }
+  }
+
+  return {
+    group,
+    update,
+    setHighlight(key) { highlight = key && PARTS[key] ? key : null; },
+    get highlight() { return highlight; },
+  };
+}
