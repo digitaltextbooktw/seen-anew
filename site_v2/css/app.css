@@ -692,6 +692,7 @@ body[data-mode="works"] #ui-works {
 .shot:hover img { opacity: .88; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.chips .chip { padding: 0 16px; }
 
 /* 物件與它的名牌成對：花椰菜｜大樹 */
 .pair { display: inline-flex; flex: none; }
