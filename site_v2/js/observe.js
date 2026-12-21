@@ -319,12 +319,12 @@ export function createObserve(stage, { el, go }) {
     if (text.trim()) commit(text, { assetId: asset.id, angle }, 'typed');
   }
 
-  function renderSay(label) {
+  function renderSay(label, hint = '') {
     const mic = speechSupported ? `
         <button type="button" class="mic${rec.on ? ' on' : ''}" data-mic aria-pressed="${rec.on}" aria-label="${rec.on ? '停止' : '說'}" title="${rec.on ? '停止' : '說'}">${rec.on ? ICON.stop : ICON.mic}</button>` : '';
     return `
       <form class="say${rec.on ? ' live' : ''}" data-form="say">${mic}
-        <textarea name="text" rows="1" placeholder="打字" aria-label="${esc(label)}"${rec.on ? ' readonly' : ''}></textarea>
+        <textarea name="text" rows="1" placeholder="${esc(hint)}" aria-label="${esc(label)}"${rec.on ? ' readonly' : ''}></textarea>
         <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
       </form>`;
   }
@@ -340,7 +340,7 @@ export function createObserve(stage, { el, go }) {
             <span class="chip-text">${esc(n.text)}</span>
             <button type="button" class="icon-btn ghost del" aria-label="刪除" title="刪除" data-del-note="${n.id}">${ICON.close}</button>
           </li>`).join('')}</ul>` : ''}
-        ${renderSay(asset.name)}
+        ${renderSay(asset.name, `看著${asset.name}，你觀察到什麼呢？`)}
       </section>`;
   }
 

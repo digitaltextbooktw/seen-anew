@@ -353,11 +353,11 @@ button.chip { cursor: pointer; touch-action: manipulation; }
 .ring .node.nudge { animation: nudge 1.6s ease-in-out 3; }
 @keyframes nudge { 50% { border-color: var(--ink); color: var(--ink); background: var(--tone); } }
 
-.say { display: flex; gap: 10px; align-items: center; width: 100%; }
+.say { --say-h: 56px; display: flex; gap: 10px; align-items: flex-end; width: 100%; }
 .mic {
   flex: none;
-  width: 64px;
-  height: 64px;
+  width: var(--say-h);
+  height: var(--say-h);
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -368,14 +368,14 @@ button.chip { cursor: pointer; touch-action: manipulation; }
 }
 .mic:hover { background: #000; transform: scale(1.04); }
 .mic:active { transform: scale(.97); }
-.mic svg { width: 28px; height: 28px; }
+.mic svg { width: 24px; height: 24px; }
 .mic.on { animation: live 1.2s ease-in-out infinite; box-shadow: 0 0 0 6px var(--tone-2); }
 @keyframes live { 50% { box-shadow: 0 0 0 12px var(--tone); } }
 .say textarea {
   flex: 1;
   min-width: 0;
-  min-height: 52px;
-  padding: 12px 16px;
+  min-height: var(--say-h);
+  padding: 14px 16px;
   border: 0;
   border-radius: 12px;
   background: var(--tone);
@@ -386,15 +386,14 @@ button.chip { cursor: pointer; touch-action: manipulation; }
 .say textarea::placeholder { color: #9a9a9a; }
 .say textarea:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--ground); }
 .say.live textarea { background: var(--ground); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.say > .icon-btn { width: 52px; height: 52px; border-radius: 12px; }
+.say > .icon-btn { width: var(--say-h); height: var(--say-h); border-radius: 12px; }
 
 #ui-observe[data-view="talk"] .poses { left: var(--pad); top: 50%; bottom: auto; transform: translateY(-50%); flex-direction: column; }
 
 /* 單一角度：問句、換一題、說話列，下面是這個角度的紀錄 */
 .prompt { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 14px; }
 .prompt .ask-q { flex: 1; margin: 0; font-size: 22px; font-weight: 700; line-height: 1.45; }
-.prompt .icon-btn { border-radius: 12px; background: var(--tone); }
-.prompt .icon-btn:hover { background: var(--tone-2); }
+.prompt .icon-btn { border-radius: 12px; }
 .note.tidying .note-text { color: var(--muted); animation: tidying 1.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -874,7 +873,6 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
   }
   .node { height: 44px; padding: 0 16px; font-size: 16px; }
   .prompt .ask-q { font-size: 19px; }
-  .mic { width: 56px; height: 56px; }
   .say { gap: 8px; }
   .tray { max-height: 88px; }
   #ui-observe[data-view="talk"] .poses { left: 50%; top: calc(var(--top) + 4px); transform: translateX(-50%); flex-direction: row; }
