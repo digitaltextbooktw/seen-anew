@@ -1,6 +1,7 @@
 import { getAsset } from './models/index.js';
 import { store, uid, esc } from './store.js';
 import { captureScene, newScene, canPeek } from './scene.js';
+import { createAsk } from './ask.js';
 
 export function createWrite(stage, { el, go }) {
   let asset = null;
@@ -12,6 +13,7 @@ export function createWrite(stage, { el, go }) {
   const shown = () => (view === 'eye' && eyeImage ? eyeImage : image);
   let lastField = null;
   let full = false;
+  let ask = null;
 
   /** 場景裡出現的素材與名牌：主角排最前面，手上拿的也算 */
   function sceneItems() {
@@ -72,6 +74,7 @@ export function createWrite(stage, { el, go }) {
         <div class="write-right">
           <input class="title-input" name="title" placeholder="標題" aria-label="標題" value="${esc(project.title)}" maxlength="24" autocomplete="off">
           <textarea class="text-input" name="text" placeholder="寫下這個畫面…" aria-label="描寫">${esc(project.text)}</textarea>
+          <div class="ask" hidden></div>
           <div class="write-foot">
             <span class="count">${[...project.text.replace(/\s/g, '')].length} 字</span>
             ${full ? '<span class="full" role="alert">儲存空間已滿</span><a class="btn" href="#/works">作品</a>' : ''}
@@ -79,6 +82,23 @@ export function createWrite(stage, { el, go }) {
           </div>
         </div>
       </div>`;
+    ask?.unmount();
+    ask = createAsk({ el: el.querySelector('.ask'), field: el.querySelector('.text-input'), scene: sceneFacts });
+    ask.mount();
+  }
+
+  /** 給追問用的場景摘要：每個物件的名稱、名牌、姿勢、大小、位置、手上拿的東西 */
+  function sceneFacts() {
+    const r = (n, lo, hi) => Math.round(Math.min(hi, Math.max(lo, Number(n) || 0)) * 10) / 10;
+    return project.scene.objects.filter((o) => getAsset(o.assetId)).slice(0, 16).map((o) => ({
+      name: getAsset(o.assetId).name,
+      as: (o.as || '').trim().slice(0, 20),
+      pose: getAsset(o.assetId).poses?.find((p) => p.id === o.pose)?.name || '',
+      size: r(getAsset(o.assetId).size * (o.scale || 1), 0, 100),
+      x: r(o.x, -50, 50),
+      z: r(o.z, -50, 50),
+      holds: Object.values(o.held || {}).filter((h) => h && getAsset(h.assetId)).slice(0, 4).map((h) => (h.as || '').trim().slice(0, 20) || getAsset(h.assetId).name),
+    }));
   }
 
   function refreshFoot() {
@@ -122,6 +142,7 @@ export function createWrite(stage, { el, go }) {
     if (d.insert) {
       const field = el.querySelector(lastField === 'title' ? '.title-input' : '.text-input');
       insert(field, d.insert);
+      if (field.name === 'text') ask?.nudge();
       return;
     }
     if (d.done) finish();
@@ -171,6 +192,8 @@ export function createWrite(stage, { el, go }) {
       el.addEventListener('click', onClick);
     },
     leave() {
+      ask?.unmount();
+      ask = null;
       el.removeEventListener('input', onInput);
       el.removeEventListener('focusin', onFocus);
       el.removeEventListener('click', onClick);

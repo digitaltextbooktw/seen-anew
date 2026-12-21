@@ -48,3 +48,17 @@ export async function tidyNotes(input) {
   if (!Array.isArray(data.sentences)) throw new Error('unavailable');
   return data.sentences;
 }
+
+/** 寫作時的追問：{ sentence, scene, asked } → 一個問題 */
+export async function askQuestion(input) {
+  const data = await request('ask', { method: 'POST', body: input });
+  if (typeof data.question !== 'string') throw new Error('unavailable');
+  return data.question;
+}
+
+/** 把回答接進句子：{ sentence, question, answer } → 接好的句子 */
+export async function weaveAnswer(input) {
+  const data = await request('weave', { method: 'POST', body: input });
+  if (typeof data.sentence !== 'string') throw new Error('unavailable');
+  return data.sentence;
+}

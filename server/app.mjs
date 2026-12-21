@@ -4,7 +4,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, sep, extname } from 'node:path';
 import { Ledger, ApiError } from './ledger.mjs';
-import { openaiNotes, validateNotesInput, validateSentences } from './notes.mjs';
+import { AI_ROUTES, routeOf } from './routes.mjs';
 
 const ROOT = fileURLToPath(new URL('../site_v2/', import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
@@ -37,12 +37,13 @@ export function canAutoLogin(config, req) {
     !Object.keys(req.headers).some(h => h === 'forwarded' || h === 'x-real-ip' || h.startsWith('x-forwarded-'));
 }
 
-export async function createApp(config, { notesProvider = openaiNotes, clock = Date.now } = {}) {
+export async function createApp(config, { notesProvider, providers = {}, clock = Date.now } = {}) {
   const ledger = new Ledger(config.dbPath);
   let running = 0; // 正在等 AI 回覆的整理數
   const staticRoot = await realpath(ROOT);
   const index = await readFile(resolve(staticRoot, 'index.html'), 'utf8');
-  const importMap = index.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1] || '';
+  // 瀏覽器解析 HTML 時會把換行統一成 LF，hash 也要用 LF 算，不然 Windows 的 CRLF 檔案會被自己的 CSP 擋掉
+  const importMap = (index.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1] || '').replace(/\r\n?/g, '\n');
   const inlineHash = createHash('sha256').update(importMap).digest('base64');
   const digest = (scope, value) => createHmac('sha256', config.secret).update(`${scope}:${value}`).digest('hex');
   const cookieName = config.production ? '__Host-xiang-session' : 'xiang-session';
@@ -113,24 +114,27 @@ export async function createApp(config, { notesProvider = openaiNotes, clock = D
       if (url.pathname === '/api/session' && req.method === 'DELETE') {
         ledger.logout(id); res.setHeader('Set-Cookie', cookie('', 0)); send(res, 200, { ok: true }); return;
       }
-      if (url.pathname !== '/api/notes' || req.method !== 'POST') throw new ApiError(404, 'not_found');
+      const kind = routeOf(url.pathname);
+      const route = AI_ROUTES[kind];
+      const call = providers[kind] || (kind === 'notes' && notesProvider) || route?.call;
+      if (!kind || req.method !== 'POST') throw new ApiError(404, 'not_found');
       if (!config.enabled) throw new ApiError(503, 'unavailable');
       // 一題一次呼叫：一個學生一分鐘答不到 20 題，一節課全班約數百次
-      ledger.limit(`notes-minute:${id}`, 20, 60000, now);
-      ledger.limit(`notes-day:${id}`, 300, 86400000, now);
-      ledger.limit('notes-class-day', 3000, 86400000, now);
-      const input = validateNotesInput(await jsonBody(req));
+      ledger.limit(`${kind}-minute:${id}`, 20, 60000, now);
+      ledger.limit(`${kind}-day:${id}`, 300, 86400000, now);
+      ledger.limit(`${kind}-class-day`, 3000, 86400000, now);
+      const input = route.input(await jsonBody(req));
       if (!input) throw new ApiError(400, 'invalid_input');
       if (running >= 20) throw new ApiError(429, 'busy');
       // 呼叫前先扣額度；失敗或斷線不退回，重試不會讓花費失控，重開伺服器也不會歸零
       ledger.charge(monthTaipei(now), config.notesCost, config.monthlyCap);
       running++;
       try {
-        let sentences;
-        try { sentences = validateSentences(await notesProvider(input, config), input); }
-        catch { sentences = null; }
-        if (!sentences) throw new ApiError(503, 'unavailable');
-        send(res, 200, { sentences });
+        let result;
+        try { result = route.output(await call(input, config), input); }
+        catch { result = null; }
+        if (!result) throw new ApiError(503, 'unavailable');
+        send(res, 200, result);
       } finally { running--; }
       return;
     }

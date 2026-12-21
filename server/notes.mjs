@@ -20,9 +20,9 @@ const SCOPE = {
 const plain = (x) => !!x && typeof x === 'object' && !Array.isArray(x) && [Object.prototype, null].includes(Object.getPrototypeOf(x));
 const exact = (x, keys) => plain(x) && Object.keys(x).length === keys.length && keys.every((k) => Object.hasOwn(x, k));
 // 控制字元、零寬字元一律拿掉，免得混進紀錄
-const clean = (s) => s.normalize('NFC').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/gu, ' ').replace(/\s+/g, ' ').trim();
+export const clean = (s) => s.normalize('NFC').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/gu, ' ').replace(/\s+/g, ' ').trim();
 // 比對用：只留文字本身
-const bare = (s) => s.replace(/[\s\p{P}\p{S}]/gu, '');
+export const bare = (s) => s.replace(/[\s\p{P}\p{S}]/gu, '');
 
 export const MAX_TEXT = 400;
 export const MAX_SENTENCES = 12;
@@ -86,16 +86,17 @@ const schema = {
   },
 };
 
-export async function openaiNotes(input, config, fetchImpl = fetch) {
+/** 呼叫 OpenAI 要一份符合 schema 的 JSON；回應的外形與大小都先檢查，才交給各功能自己的驗證 */
+export async function openaiJson({ instructions, input, schema, name, maxTokens }, config, fetchImpl = fetch) {
   const response = await fetchImpl('https://api.openai.com/v1/responses', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
     body: JSON.stringify({
-      model: config.model, store: false, max_output_tokens: 1500,
+      model: config.model, store: false, max_output_tokens: maxTokens,
       reasoning: { effort: 'low' },
-      instructions: instructions(input),
-      input: [{ role: 'user', content: JSON.stringify({ asset: input.asset, text: input.text }) }],
-      text: { format: { type: 'json_schema', name: 'observation_notes', strict: true, schema } },
+      instructions,
+      input: [{ role: 'user', content: JSON.stringify(input) }],
+      text: { format: { type: 'json_schema', name, strict: true, schema } },
     }),
   });
   if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error('provider_unavailable'); }
@@ -119,3 +120,8 @@ export async function openaiNotes(input, config, fetchImpl = fetch) {
   if (parts.length !== 1 || parts[0].type !== 'output_text' || typeof parts[0].text !== 'string') throw new Error('provider_shape');
   return JSON.parse(parts[0].text);
 }
+
+export const openaiNotes = (input, config, fetchImpl) => openaiJson({
+  instructions: instructions(input), input: { asset: input.asset, text: input.text },
+  schema, name: 'observation_notes', maxTokens: 1500,
+}, config, fetchImpl);

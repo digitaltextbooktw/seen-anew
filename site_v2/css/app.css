@@ -741,6 +741,17 @@ body[data-mode="works"] #ui-works {
   resize: vertical;
 }
 
+/* 追問：寫完一句，文字框下面出現一個問題；回答會接進那一句 */
+.ask { margin-top: 8px; padding: 14px 16px; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.ask[hidden] { display: none; }
+.ask-head { display: flex; align-items: flex-start; gap: 4px; }
+.ask-q, .ask-new { flex: 1; min-width: 0; margin: 0; padding: 6px 0; font-size: 20px; line-height: 1.5; font-weight: 700; }
+.ask-new { font-weight: 400; }
+.ask-new b { background: var(--ink); color: #fff; padding: 2px 4px; font-weight: 700; }
+.ask-q.tidying { animation: tidying 1.4s ease-in-out infinite; color: var(--muted); }
+.ask-form { display: flex; gap: 8px; margin-top: 10px; }
+.ask-form input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border: 0; border-radius: 0; background: var(--tone); font-size: 18px; }
+
 .write-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
 .count { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
 .write-foot .full { margin-left: auto; font-weight: 700; }
@@ -851,10 +862,13 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
 .t-size { --tc: #4f9233; }
 .t-sense { --tc: #d27a17; }
 .t-meta { --tc: #9b4fc4; }
+.t-act { --tc: #128a84; }
+.t-change { --tc: #8a6a2a; }
 
 /* 課文句子：劃線的詞上方直接標分類 */
-.ls-cap { padding-top: 20px; }
-.ls-cap .u { position: relative; display: inline-block; margin: 0 3px; border-bottom: 3px solid var(--tc); }
+/* 行高拉大：句子折成兩行時，第二行的標籤落在兩行之間的空隙 */
+.ls-cap { padding-top: 8px; }
+.ls-cap .u { position: relative; display: inline-block; margin: 0 3px; line-height: 1.5; border-bottom: 3px solid var(--tc); }
 .ls-cap .u::before {
   content: attr(data-label);
   position: absolute;
@@ -900,6 +914,7 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
 .ls-cmp > div { display: grid; grid-template-columns: 3em auto; align-items: end; column-gap: 12px; }
 .ls-cmp dt { padding-bottom: 6px; font-size: var(--fs-label); color: var(--muted); text-align: right; }
 .ls-cmp dd { margin: 0; font-size: 24px; line-height: 1.5; }
+.ls-cmp dd.ls-cap { line-height: 2.4; margin-bottom: -0.45em; } /* 抵掉最後一行多出的下方行距，跟「作者」對齊 */
 .ls-next { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .lesson .ls-next { justify-content: flex-start; }
 
