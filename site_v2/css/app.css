@@ -897,7 +897,7 @@ body[data-mode="lesson"] { background: #f1efea; }
 .ls-own-in:focus { outline: none; box-shadow: 0 0 0 1.5px var(--ink); }
 .ls-own .icon-btn { border-radius: 12px; }
 
-.ls-cmp { display: grid; gap: 4px; margin: 0; }
+.ls-cmp { display: grid; gap: 18px; margin: 0; }
 .ls-cmp > div { display: grid; grid-template-columns: 3em auto; align-items: end; column-gap: 12px; }
 .ls-cmp dt { padding-bottom: 6px; font-size: var(--fs-label); color: var(--muted); text-align: right; }
 .ls-cmp dd { margin: 0; font-size: 24px; line-height: 1.5; }
