@@ -44,7 +44,7 @@ const bumps = (x, y, z) =>
   + Math.sin(x * 9.1 - z * 7.7 + y * 3.3) * 0.15;
 
 /**
- * 棉花糖：一整團平滑的蓬鬆雲朵，外面一層半透明的絨毛，再繞幾圈糖絲。
+ * 棉花糖：一整團粉紅色、平滑的蓬鬆雲朵，外面一層半透明的絨毛，再繞幾圈糖絲。
  * 木棒尖端在 y=0，埋在雲朵中間。
  */
 function makeCandy() {
@@ -60,10 +60,10 @@ function makeCandy() {
   }
   geo.computeVertexNormals();
   const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-    color: '#fbe9ef', roughness: 1, metalness: 0, emissive: '#f7dbe4', emissiveIntensity: 0.25,
+    color: '#f4c8d6', roughness: 1, metalness: 0,
   }));
   const fuzz = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-    color: '#ffffff', roughness: 1, metalness: 0, transparent: true, opacity: 0.35, depthWrite: false,
+    color: '#fbe4ec', roughness: 1, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false,
   }));
   fuzz.scale.setScalar(1.07);
   const wisps = new THREE.Group();
