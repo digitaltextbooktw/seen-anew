@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { createMachine, makeSpoon, HOLE_Y } from './models/machine.js';
-import { TAGS, LESSON_STEPS, CAPTIONS, LIKES, FEATURES } from './data/lesson.js';
-import { LIKE_ICONS } from './data/lesson-icons.js';
+import { TAGS, LESSON_STEPS, HOW, OBSERVE, OBS_KEYS, AUTHOR_LINK } from './data/lesson.js';
 import { store, esc } from './store.js';
+import { ICON } from './icons.js';
 
 /**
- * 課文入口〈童年‧夏日‧棉花糖〉：
- * 做棉花糖：拖勺子倒糖 → 按住加熱頭（機器接著自己轉出糖絲）→ 拿木棒在鍋裡繞圈收集。
- *   每做完一段，畫面下方只出現一小句課文，劃線的詞直接標出課本的分類。
- * 像什麼：作者寫「若雲」，換學生說自己的棉花糖像什麼、哪裡像，再到素材庫。
+ * 課文入口〈童年‧夏日‧棉花糖〉，步驟跟素材庫一樣是「觀察 → 聯想」：
+ * 觀察：拖勺子倒糖 → 長按加熱頭（機器接著自己轉出糖絲）→ 拿木棒繞圈收集。
+ *   每做完一段，學生先說看到什麼（選詞或自己打），再出現作者寫的句子對照，按下一步繼續。
+ * 聯想：作者看到棉花糖蓬鬆，想到雲；學生替自己的三個觀察各想一個「像什麼」。
  */
 
 const BG = '#f1efea';
@@ -17,7 +17,8 @@ const TILT = 0.5;
 const DONE = { pour: 1, heat: 1, spin: 1, collect: 1 };
 const TIME = { pour: 1.6, heat: 1.3, spin: 2.4 };
 const LAPS = 2; // 木棒要繞的圈數
-const SPOON_REST = new THREE.Vector3(1.15, -0.3, 2.6);
+const SPOON_REST = new THREE.Vector3(0.8, -0.72, 2.6);
+const KEY_ACT = { pour: '倒糖', heat: '加熱', collect: '收集' };
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -42,7 +43,8 @@ export function createLesson(stage, { el }) {
   tilt.add(shadow);
   // 拖動的勺子不跟著機器傾斜，放在機器前方
   const { spoon: hand } = makeSpoon();
-  hand.rotation.set(0.35, 0, -0.8);
+  // 跟機器一樣往前傾，看得到勺裡的糖；握柄朝右、稍微朝向畫面
+  hand.rotation.set(TILT, -0.35, 0.08);
   hand.scale.setScalar(1.35);
   hand.position.copy(SPOON_REST);
   holder.add(tilt, hand);
@@ -51,18 +53,21 @@ export function createLesson(stage, { el }) {
 
   const prog = { pour: 0, heat: 0, spin: 0, collect: 0 };
   let lift = 0;
-  let step = 'make';
+  let step = 'observe';
   let pouring = false;
   let auto = null;        // 鍵盤操作時自動完成的那一段
   let grab = null;        // 拖勺子：{ dx, dy }
   let heating = false;
   let stir = null;        // 攪動：{ a }
   let stickAngle = 0.6;
-  let shownCap = null;
+  let shown = null;       // 畫面下方目前顯示的是哪一段
+  const said = { pour: false, spin: false, collect: false }; // 這一段學生說過看到什麼了
+  const ack = { pour: false, spin: false };                  // 對照過作者的句子、按了下一步
   const target = { x: 0, y: 0, size: 1 };
   const cur = { x: 0, y: 0, size: 1 };
 
-  if (!store.data.lesson) store.data.lesson = { like: '', why: '' };
+  const blank = () => ({ pour: '', spin: '', collect: '' });
+  if (!store.data.lesson || !store.data.lesson.obs) store.data.lesson = { obs: blank(), links: blank() };
   const answer = store.data.lesson;
 
   const phase = () => {
@@ -72,7 +77,22 @@ export function createLesson(stage, { el }) {
     if (prog.collect < 1) return 'collect';
     return 'done';
   };
-  const lastCaption = () => (prog.collect >= 1 ? 'collect' : prog.spin >= 1 ? 'spin' : prog.pour >= 1 ? 'pour' : null);
+
+  /**
+   * 畫面下方該顯示什麼：
+   * how 操作說明、obs 問學生看到什麼、cmp 學生的觀察對照作者的句子、spin 機器自己在轉。
+   */
+  const ui = () => {
+    const p = phase();
+    const after = (k) => (!said[k] ? { key: `obs-${k}`, obs: k } : { key: `cmp-${k}`, cmp: k });
+    if (p === 'pour') return { key: 'how-pour', how: 'pour' };
+    if (p === 'heat') return ack.pour ? { key: 'how-heat', how: 'heat' } : after('pour');
+    if (p === 'spin') return { key: 'spin' };
+    if (p === 'collect') return ack.spin ? { key: 'how-collect', how: 'collect' } : after('spin');
+    return { ...after('collect'), done: true };
+  };
+  /** 現在可以做這個動作嗎：要先說完看到什麼、看過作者的句子 */
+  const can = (k) => step === 'observe' && ui().how === k;
 
   /* ---------- 位置換算 ---------- */
 
@@ -107,16 +127,16 @@ export function createLesson(stage, { el }) {
   function place(snap) {
     const narrow = stage.W < 760;
     const unit = stage.viewH / stage.H;
-    const like = step === 'like';
-    // 做棉花糖：機器置中，下方留給課文句子；像什麼：機器在面板左邊（窄螢幕在上半部）
+    const link = step === 'link';
+    // 觀察：機器置中，下方留給問句和句子；聯想：機器在面板左邊（窄螢幕在上半部）
     const top = narrow ? 68 : 88;
-    const bottom = like ? (narrow ? stage.H * 0.42 : stage.H - 64) : stage.H - 64 - (narrow ? 150 : 130);
-    const roomW = (like && !narrow ? stage.W * 0.5 : stage.W * 0.92) * unit;
+    const bottom = link ? (narrow ? stage.H * 0.42 : stage.H - 64) : stage.H - 64 - (narrow ? 200 : 190);
+    const roomW = (link && !narrow ? stage.W * 0.5 : stage.W * 0.92) * unit;
     const roomH = (bottom - top) * unit;
-    const spanW = like ? 3.1 : 4.4; // 做棉花糖時右邊要放得下勺子
+    const spanW = link ? 3.1 : 4.4; // 觀察時右邊要放得下勺子
     const size = Math.min(roomH / 3.6, roomW / spanW);
     const cy = (0.5 - (top + bottom) / 2 / stage.H) * stage.viewH;
-    target.x = like && !narrow ? -stage.viewW * 0.2 : 0;
+    target.x = link && !narrow ? -stage.viewW * 0.2 : 0;
     target.y = cy - 1.15 * size;
     target.size = size;
     if (snap || stage.reduced) Object.assign(cur, target);
@@ -124,123 +144,141 @@ export function createLesson(stage, { el }) {
 
   /* ---------- 畫面 ---------- */
 
-  function viewMake() {
-    const p = phase();
-    const keyAct = { pour: '倒糖', heat: '加熱', collect: '收集' }[p];
+  function viewObserve() {
     return `
       <div class="ls-make">
-        <p class="ls-cap" aria-live="polite"></p>
-        <div class="ls-next"${p === 'done' ? '' : ' hidden'}>
-          <a class="btn solid" href="#/lesson/like">像什麼</a>
-          <button type="button" class="btn" data-remake>再做一支</button>
-        </div>
-        ${keyAct ? `<button type="button" class="sr-act" data-auto="${p}">${keyAct}</button>` : ''}
+        <div class="ls-bottom" aria-live="polite"></div>
+        <button type="button" class="sr-act" hidden></button>
       </div>
       <svg class="ls-guide" aria-hidden="true" hidden><ellipse/></svg>`;
   }
 
-  function viewLike() {
-    const card = (w) => {
-      const on = answer.like === w;
-      return `<button type="button" class="lk${on ? ' on' : ''}" aria-pressed="${on}" data-like="${esc(w)}">${LIKE_ICONS[w]}<span>${esc(w)}</span></button>`;
-    };
-    const chip = (w, tag) => {
-      const on = answer.why.split('、').includes(w);
-      return `<button type="button" class="chip t-${tag}${on ? ' on' : ''}" aria-pressed="${on}" data-why="${esc(w)}">${esc(w)}</button>`;
-    };
+  /** 問學生看到什麼：三個詞，或自己打 */
+  function obsHTML(k) {
+    const o = OBSERVE[k];
     return `
-      <section class="panel lesson" aria-label="像什麼">
-        <p class="ls-cap small">${captionHTML(CAPTIONS.collect)}</p>
-        <p class="ls-frame">我的棉花糖像<input class="ls-in" data-field="like" maxlength="12" value="${esc(answer.like)}" aria-label="像什麼">，</p>
-        <div class="likes">${LIKES.map(card).join('')}</div>
-        <p class="ls-frame">因為它<input class="ls-in wide" data-field="why" maxlength="24" value="${esc(answer.why)}" aria-label="哪裡像">。</p>
-        <div class="chips">${FEATURES.flatMap(([tag, ws]) => ws.map((w) => chip(w, tag))).join('')}</div>
-        <div class="ls-next"><a class="btn solid" href="#/">素材庫</a></div>
+      <p class="ls-q">${o.q}</p>
+      <div class="ls-pick">
+        ${o.options.map((w) => `<button type="button" class="chip" data-obs="${esc(w)}">${esc(w)}</button>`).join('')}
+        <form class="ls-own" data-own>
+          <input class="ls-own-in" maxlength="16" placeholder="……" aria-label="${o.q}">
+          <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
+        </form>
+      </div>`;
+  }
+
+  /** 學生的觀察對照作者的句子 */
+  function cmpHTML(k, done) {
+    const o = OBSERVE[k];
+    const next = done
+      ? '<a class="btn solid" href="#/lesson/link">聯想</a><button type="button" class="btn" data-remake>再做一支</button>'
+      : `<button type="button" class="btn solid" data-ack="${k}">下一步</button>`;
+    return `
+      <dl class="ls-cmp">
+        <div><dt>我</dt><dd>${esc(o.thing)}　${esc(answer.obs[k])}</dd></div>
+        <div><dt>作者</dt><dd class="ls-cap">${captionHTML(o.author)}</dd></div>
+      </dl>
+      <div class="ls-next">${next}</div>`;
+  }
+
+  function viewLink() {
+    const rows = OBS_KEYS.filter((k) => answer.obs[k]).map((k) => `
+      <li class="ls-row">
+        <span class="ls-thing">${esc(OBSERVE[k].thing)}</span>
+        <span class="ls-seen">${esc(answer.obs[k])}</span>
+        <label class="ls-like">像<input class="ls-in" data-link="${k}" maxlength="12" value="${esc(answer.links[k])}" aria-label="${esc(OBSERVE[k].thing + answer.obs[k])}，像什麼"></label>
+      </li>`).join('');
+    const a = AUTHOR_LINK;
+    return `
+      <section class="panel lesson" aria-label="聯想">
+        <ul class="ls-rows">
+          <li class="ls-who">作者</li>
+          <li class="ls-row author">
+            <span class="ls-thing">${esc(a.thing)}</span>
+            <span class="ls-seen">${esc(a.seen)}</span>
+            <span class="ls-like">像<b>${esc(a.like)}</b></span>
+          </li>
+          ${rows ? `<li class="ls-who">我</li>${rows}` : ''}
+        </ul>
+        ${rows ? '<div class="ls-next"><a class="btn solid" href="#/">一起來觀察更多東西吧！</a></div>'
+          : '<div class="empty"><p>尚無觀察</p><a class="btn" href="#/lesson/observe">觀察</a></div>'}
       </section>`;
   }
 
   function render() {
-    el.innerHTML = step === 'like' ? viewLike() : viewMake();
-    shownCap = null;
-    syncMake();
+    el.innerHTML = step === 'link' ? viewLink() : viewObserve();
+    shown = null;
+    syncObserve();
   }
 
-  /** 做棉花糖畫面：換課文句子、出現下一步、換鍵盤按鈕 */
-  function syncMake() {
-    if (step !== 'make') return;
-    const cap = lastCaption();
-    const capEl = el.querySelector('.ls-cap');
-    if (capEl && cap !== shownCap) {
-      shownCap = cap;
-      capEl.innerHTML = cap ? captionHTML(CAPTIONS[cap]) : '';
-      capEl.classList.remove('in');
-      void capEl.offsetWidth;
-      if (cap) capEl.classList.add('in');
-    }
-    const p = phase();
-    const next = el.querySelector('.ls-next');
-    if (next) next.hidden = p !== 'done';
+  /** 觀察畫面下方：操作說明、問句、對照，換段時淡入 */
+  function syncObserve() {
+    if (step !== 'observe') return;
+    const u = ui();
+    if (u.key === shown) return;
+    shown = u.key;
+    const box = el.querySelector('.ls-bottom');
     const sr = el.querySelector('.sr-act');
-    const keyAct = { pour: '倒糖', heat: '加熱', collect: '收集' }[p];
-    if (sr && sr.dataset.auto !== p) {
-      if (keyAct) { sr.dataset.auto = p; sr.textContent = keyAct; sr.hidden = false; } else sr.hidden = true;
-    }
+    box.innerHTML = u.how ? `<p class="ls-how">${HOW[u.how]}</p>`
+      : u.obs ? obsHTML(u.obs)
+      : u.cmp ? cmpHTML(u.cmp, u.done)
+      : '';
+    box.classList.remove('in');
+    void box.offsetWidth;
+    if (box.innerHTML) box.classList.add('in');
+    sr.hidden = !u.how;
+    sr.textContent = u.how ? KEY_ACT[u.how] : '';
   }
 
   /* ---------- 面板事件 ---------- */
 
+  function saveObs(k, text) {
+    const t = text.trim();
+    if (!t) return;
+    answer.obs[k] = t;
+    said[k] = true;
+    store.save();
+    syncObserve();
+  }
+
   function onClick(ev) {
+    const pick = ev.target.closest('[data-obs]');
+    if (pick) { saveObs(ui().obs, pick.dataset.obs); return; }
+    const ok = ev.target.closest('[data-ack]');
+    if (ok) { ack[ok.dataset.ack] = true; syncObserve(); return; }
     if (ev.target.closest('[data-remake]')) {
       Object.assign(prog, { pour: 0, heat: 0, spin: 0, collect: 0 });
+      Object.assign(said, { pour: false, spin: false, collect: false });
+      Object.assign(ack, { pour: false, spin: false });
       lift = 0;
       stickAngle = 0.6;
       hand.position.copy(SPOON_REST);
       render();
       return;
     }
-    const a = ev.target.closest('[data-auto]');
-    if (a) {
-      const p = phase();
-      if (p === 'pour') pouring = true;
-      else if (p === 'heat' || p === 'collect') auto = p;
-      return;
+    if (ev.target.closest('.sr-act')) {
+      const k = ui().how;
+      if (k === 'pour') pouring = true;
+      else if (k) auto = k;
     }
-    const lk = ev.target.closest('[data-like]');
-    if (lk) {
-      answer.like = answer.like === lk.dataset.like ? '' : lk.dataset.like;
-      store.save();
-      render();
-      return;
-    }
-    const why = ev.target.closest('[data-why]');
-    if (why) {
-      const list = answer.why.split('、').filter(Boolean);
-      const i = list.indexOf(why.dataset.why);
-      if (i >= 0) list.splice(i, 1); else list.push(why.dataset.why);
-      answer.why = list.join('、');
-      store.save();
-      render();
-    }
+  }
+
+  function onSubmit(ev) {
+    const f = ev.target.closest('[data-own]');
+    if (!f) return;
+    ev.preventDefault();
+    saveObs(ui().obs, f.querySelector('input').value);
   }
 
   function onInput(ev) {
-    const f = ev.target.dataset.field;
-    if (!f) return;
-    answer[f] = ev.target.value;
+    const k = ev.target.dataset.link;
+    if (!k) return;
+    answer.links[k] = ev.target.value;
     store.save();
-    el.querySelectorAll('[data-like]').forEach((b) => {
-      const on = answer.like === b.dataset.like;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-    el.querySelectorAll('[data-why]').forEach((b) => {
-      const on = answer.why.split('、').includes(b.dataset.why);
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
   }
 
   el.addEventListener('click', onClick);
+  el.addEventListener('submit', onSubmit);
   el.addEventListener('input', onInput);
 
   /* ---------- 在機器上操作 ---------- */
@@ -258,14 +296,12 @@ export function createLesson(stage, { el }) {
   }
 
   function cDown(ev) {
-    if (step !== 'make') return;
-    const p = phase();
-    if (p === 'pour' && !pouring && hitSpoon(ev)) {
+    if (can('pour') && !pouring && hitSpoon(ev)) {
       const h = screenToHolder(ev.clientX, ev.clientY);
       grab = { dx: hand.position.x - h.x, dy: hand.position.y - h.y };
-    } else if (p === 'heat' && hitHead(ev)) {
+    } else if (can('heat') && hitHead(ev)) {
       heating = true;
-    } else if (p === 'collect' && inBowl(ev)) {
+    } else if (can('collect') && inBowl(ev)) {
       stir = { a: bowlPolar(ev.clientX, ev.clientY).a };
       stickAngle = stir.a;
     } else return;
@@ -283,7 +319,7 @@ export function createLesson(stage, { el }) {
       stir.a = a;
       stickAngle = a;
       prog.collect = Math.min(1, prog.collect + Math.abs(d) / (Math.PI * 2 * LAPS));
-      if (prog.collect >= 1) { stir = null; syncMake(); }
+      if (prog.collect >= 1) { stir = null; syncObserve(); }
     }
     cursor(ev);
   }
@@ -302,13 +338,10 @@ export function createLesson(stage, { el }) {
 
   function cursor(ev) {
     let c = '';
-    const p = phase();
-    if (step === 'make') {
-      if (grab || stir) c = 'grabbing';
-      else if (p === 'pour' && !pouring && hitSpoon(ev)) c = 'grab';
-      else if (p === 'heat' && hitHead(ev)) c = 'pointer';
-      else if (p === 'collect' && inBowl(ev)) c = 'grab';
-    }
+    if (grab || stir) c = 'grabbing';
+    else if (can('pour') && !pouring && hitSpoon(ev)) c = 'grab';
+    else if (can('heat') && hitHead(ev)) c = 'pointer';
+    else if (can('collect') && inBowl(ev)) c = 'grab';
     stage.canvas.style.cursor = c;
   }
   const cHover = (ev) => { if (!grab && !stir) cursor(ev); };
@@ -318,7 +351,7 @@ export function createLesson(stage, { el }) {
   function placeGuide(t) {
     const g = el.querySelector('.ls-guide');
     if (!g) return;
-    const show = step === 'make' && phase() === 'collect' && !stir && prog.collect < 0.15;
+    const show = can('collect') && !stir && prog.collect < 0.15;
     g.toggleAttribute('hidden', !show);
     if (!show) return;
     const c = machineToScreen(0, 0.95, 0);
@@ -351,23 +384,25 @@ export function createLesson(stage, { el }) {
       if (prog.collect >= 1) auto = null;
     }
     if (prog.collect >= 1) lift = Math.min(1, lift + dt / 0.9);
-    if (phase() !== before) syncMake();
+    if (phase() !== before) syncObserve();
 
-    const like = step === 'like';
-    const p = like ? 'done' : phase();
+    const link = step === 'link';
+    const p = link ? 'done' : phase();
     // 要操作的地方一閃一閃：倒糖、加熱時是加熱頭，收集時是木棒
-    machine.setHighlight(p === 'pour' || (p === 'heat' && !heating && auto !== 'heat') ? 'spinner' : p === 'collect' && !stir && auto !== 'collect' ? 'stick' : null);
+    const how = link ? null : ui().how;
+    const busy = heating || stir || auto || pouring;
+    machine.setHighlight(busy ? null : how === 'pour' || how === 'heat' ? 'spinner' : how === 'collect' ? 'stick' : null);
     const active = heating || auto === 'heat' ? 'heat' : p === 'spin' ? 'spin' : stir || auto === 'collect' ? 'collect' : null;
     machine.update(dt, t, {
-      ...(like ? DONE : prog),
-      lift: like ? 1 : lift,
+      ...(link ? DONE : prog),
+      lift: link ? 1 : lift,
       active,
-      stickAngle: like ? null : stickAngle,
+      stickAngle: link ? null : stickAngle,
       stickReady: p === 'collect',
     });
 
     // 勺子：等著被拿時輕輕上下浮動，放開沒倒糖就飄回原位
-    hand.visible = !like && p === 'pour' && !pouring;
+    hand.visible = !link && p === 'pour' && !pouring;
     if (hand.visible && !grab) {
       const bob = stage.reduced ? 0 : Math.sin(t * 2.4) * 0.05;
       hand.position.x = lerp(hand.position.x, SPOON_REST.x, Math.min(dt * 8, 1));
@@ -388,9 +423,9 @@ export function createLesson(stage, { el }) {
     resize: () => place(false),
     enter(next) {
       const first = !holder.visible;
-      step = LESSON_STEPS.some((s) => s.id === next) ? next : 'make';
+      step = LESSON_STEPS.some((s) => s.id === next) ? next : 'observe';
       grab = null; heating = false; stir = null; auto = null;
-      if (step !== 'make' && pouring) { prog.pour = 1; pouring = false; }
+      if (step !== 'observe' && pouring) { prog.pour = 1; pouring = false; }
       if (first) {
         stage.flat();
         stage.scene.background.set(BG);

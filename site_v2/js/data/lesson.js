@@ -8,22 +8,38 @@ export const TAGS = { num: '數量', color: '顏色', shape: '外形', size: '�
 
 export const LESSON = { title: '童年‧夏日‧棉花糖', author: '陳幸蕙' };
 
+/** 步驟名稱跟素材庫的觀察、聯想一致 */
 export const LESSON_STEPS = [
-  { id: 'make', name: '做棉花糖' },
-  { id: 'like', name: '像什麼' },
+  { id: 'observe', name: '觀察' },
+  { id: 'link', name: '聯想' },
 ];
 
-/** 做完每個動作出現的一小句課文 */
-export const CAPTIONS = {
-  pour: [['一小勺', 'num'], ['雪白晶瑩', 'color'], '的砂糖粒'],
-  spin: [['纖纖裊裊', 'shape'], '、', ['若有若無', 'shape'], '的糖絲'],
-  collect: [['一朵一朵', 'num'], ['蓬鬆', 'shape'], ['若雲', 'meta'], '的棉花糖'],
+/** 每個動作前的一句操作說明 */
+export const HOW = {
+  pour: '把湯匙拖到中央的加熱頭',
+  heat: '長按中央的加熱頭',
+  collect: '拿木棒沿著鍋邊繞圈',
 };
 
-/** 像什麼的候選（圖示在 lesson-icons.js），和依課本分類排好的觀察詞 */
-export const LIKES = ['白雲', '綿羊', '枕頭', '蒲公英', '毛線球', '雪花冰'];
-export const FEATURES = [
-  ['color', ['白白的']],
-  ['shape', ['蓬鬆', '一絲一絲', '圓圓的']],
-  ['sense', ['軟綿綿', '輕飄飄']],
-];
+/**
+ * 做完一段先問學生看到什麼（可選詞、可自己打），再出現作者寫的句子。
+ * thing 是看的東西，聯想時排在觀察前面。
+ */
+export const OBSERVE = {
+  pour: {
+    thing: '砂糖粒', q: '砂糖粒是什麼樣子？', options: ['白白的', '一粒一粒', '亮晶晶'],
+    author: [['一小勺', 'num'], ['雪白晶瑩', 'color'], '的砂糖粒'],
+  },
+  spin: {
+    thing: '糖絲', q: '糖絲是什麼樣子？', options: ['細細的', '一絲一絲', '飄來飄去'],
+    author: [['纖纖裊裊', 'shape'], '、', ['若有若無', 'shape'], '的糖絲'],
+  },
+  collect: {
+    thing: '棉花糖', q: '棉花糖是什麼樣子？', options: ['蓬蓬的', '軟綿綿', '圓圓的'],
+    author: [['一朵一朵', 'num'], ['蓬鬆', 'shape'], ['若雲', 'meta'], '的棉花糖'],
+  },
+};
+export const OBS_KEYS = ['pour', 'spin', 'collect'];
+
+/** 聯想的示範：作者看到棉花糖蓬鬆，想到雲 */
+export const AUTHOR_LINK = { thing: '棉花糖', seen: '蓬鬆', like: '雲' };

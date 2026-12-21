@@ -122,7 +122,7 @@ function route() {
     if (mode === 'observe' && ANGLES.some((a) => a.id === parts[3])) angle = parts[3];
   } else if (parts[0] === 'lesson') {
     mode = 'lesson';
-    step = LESSON_STEPS.some((s) => s.id === parts[1]) ? parts[1] : 'make';
+    step = LESSON_STEPS.some((s) => s.id === parts[1]) ? parts[1] : 'observe';
   } else if (parts[0] === 'works') {
     mode = 'works';
     workId = parts[1] || null;

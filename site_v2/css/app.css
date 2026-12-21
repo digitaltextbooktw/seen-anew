@@ -854,8 +854,7 @@ body[data-mode="lesson"] { background: #f1efea; }
 .t-meta { --tc: #9b4fc4; }
 
 /* 課文句子：劃線的詞上方直接標分類 */
-.ls-cap { font-size: 28px; line-height: 1.5; padding-top: 22px; text-align: center; }
-.ls-cap:empty { visibility: hidden; }
+.ls-cap { padding-top: 20px; }
 .ls-cap .u { position: relative; display: inline-block; margin: 0 3px; border-bottom: 3px solid var(--tc); }
 .ls-cap .u::before {
   content: attr(data-label);
@@ -871,12 +870,11 @@ body[data-mode="lesson"] { background: #f1efea; }
   line-height: 1.6;
   white-space: nowrap;
 }
-.ls-cap.in { animation: cap-in .5s ease-out both; }
-.ls-cap.in .u::before { animation: label-in .4s ease-out .35s both; }
+.in .ls-cap .u::before { animation: label-in .4s ease-out .35s both; }
 @keyframes cap-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes label-in { from { opacity: 0; } }
-.ls-cap.small { font-size: 20px; text-align: left; }
 
+/* 觀察：機器下方依序換成操作說明、問句、我和作者的對照 */
 .ls-make {
   position: fixed;
   z-index: 10;
@@ -884,62 +882,65 @@ body[data-mode="lesson"] { background: #f1efea; }
   right: 0;
   bottom: calc(var(--bottom) + 12px);
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
+  justify-content: center;
+  padding: 0 var(--pad);
   pointer-events: none;
 }
-.ls-make > * { pointer-events: auto; }
+.ls-bottom { display: flex; flex-direction: column; align-items: center; gap: 14px; pointer-events: auto; }
+.ls-bottom.in { animation: cap-in .4s ease-out both; }
+.ls-how { font-size: 19px; color: var(--muted); }
+.ls-q { font-size: 22px; font-weight: 700; }
+.ls-pick { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+.ls-pick .chip { min-height: 44px; padding: 0 16px; font-size: 17px; }
+.ls-own { display: inline-flex; align-items: center; gap: 4px; }
+.ls-own-in { width: 8em; height: 44px; padding: 0 12px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--ground); font-size: 17px; }
+.ls-own-in:focus { outline: none; box-shadow: 0 0 0 1.5px var(--ink); }
+.ls-own .icon-btn { border-radius: 12px; }
+
+.ls-cmp { display: grid; gap: 4px; margin: 0; }
+.ls-cmp > div { display: grid; grid-template-columns: 3em auto; align-items: end; column-gap: 12px; }
+.ls-cmp dt { padding-bottom: 6px; font-size: var(--fs-label); color: var(--muted); text-align: right; }
+.ls-cmp dd { margin: 0; font-size: 24px; line-height: 1.5; }
 .ls-next { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .lesson .ls-next { justify-content: flex-start; }
 
 /* 鍵盤用的操作鈕：平常藏起來，tab 到才出現 */
-.sr-act { position: fixed; top: calc(var(--top) + 8px); left: 50%; transform: translateX(-50%); padding: 8px 16px; background: var(--ink); color: #fff; clip-path: inset(50%); }
+.sr-act { position: fixed; top: calc(var(--top) + 8px); left: 50%; transform: translateX(-50%); padding: 8px 16px; background: var(--ink); color: #fff; clip-path: inset(50%); pointer-events: auto; }
 .sr-act:focus { clip-path: none; }
 
 /* 收集時繞圈的提示：沿著鍋邊轉動的虛線 */
 .ls-guide { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; overflow: visible; }
 .ls-guide ellipse { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 10 12; opacity: .55; }
 
-/* 像什麼 */
-.lesson { display: flex; flex-direction: column; gap: 18px; }
-.ls-frame { font-size: 22px; line-height: 2; }
+/* 聯想：作者一列示範，下面是我的觀察，各接一格「像」 */
+.lesson { display: flex; flex-direction: column; gap: 20px; }
+.ls-rows { display: flex; flex-direction: column; }
+.ls-who { padding: 16px 0 4px; font-size: var(--fs-label); color: var(--muted); }
+.ls-who:first-child { padding-top: 0; }
+.ls-row {
+  display: grid;
+  grid-template-columns: 4em minmax(5em, max-content) 1fr;
+  align-items: baseline;
+  column-gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid #e2ded6;
+  font-size: 20px;
+}
+.ls-thing { font-size: 16px; color: var(--muted); }
+.ls-seen { font-weight: 700; }
+.ls-like { display: inline-flex; align-items: baseline; gap: 4px; }
+.ls-like b { padding: 0 6px; }
 .ls-in {
   width: 6em;
-  margin: 0 6px;
+  margin: 0 2px;
   padding: 0 6px;
   border: 0;
   border-bottom: 2px solid var(--ink);
   background: transparent;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
-  text-align: center;
 }
-.ls-in.wide { width: 9em; }
 .ls-in:focus { outline: none; background: var(--ground); }
-
-.likes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.lk {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 8px 4px 6px;
-  border: 1.5px solid transparent;
-  border-radius: 12px;
-  background: var(--ground);
-  font-size: 15px;
-  transition: border-color .12s, background-color .12s;
-}
-.lk svg { width: 44px; height: 44px; }
-.lk:hover { border-color: var(--ink); }
-.lk.on { background: var(--ink); color: #fff; }
-.lk.on svg [fill="#FFF"], .lk.on svg [fill="#fff"] { fill: var(--ink); }
-
-.lesson .chips { margin-top: 0; gap: 6px; }
-.lesson .chip { padding: 0 12px; text-decoration: underline 2.5px var(--tc); text-underline-offset: 5px; }
-.lesson .chip.on { background: var(--ink); color: #fff; font-weight: 700; }
-.lesson .chip.on:hover { background: #000; }
 
 /* ---------- 窄螢幕 ---------- */
 
@@ -967,10 +968,11 @@ body[data-mode="lesson"] { background: #f1efea; }
   #pick { max-width: 46vw; }
 
   #steps a { padding: 0 10px; }
-  .ls-cap { font-size: 22px; }
-  .ls-cap.small { font-size: 18px; }
-  .likes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .ls-frame, .ls-in { font-size: 19px; }
+  .ls-how { font-size: 17px; }
+  .ls-q { font-size: 19px; }
+  .ls-cmp dd { font-size: 20px; }
+  .ls-row { font-size: 18px; column-gap: 10px; }
+  .ls-in { font-size: 18px; width: 5em; }
 
   .panel {
     top: 50vh;

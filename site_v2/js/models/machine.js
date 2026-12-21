@@ -37,6 +37,56 @@ export function makeSpoon(spoonMat = flat('#b98a5a', { side: THREE.DoubleSide })
   return { spoon, mound };
 }
 
+/** 起伏：幾組不同頻率的波疊起來，給棉花糖表面一團一團的蓬鬆感 */
+const bumps = (x, y, z) =>
+  Math.sin(x * 3.1 + y * 1.7) * Math.cos(z * 2.9 - x * 1.3) * 0.55
+  + Math.sin(y * 5.3 + z * 4.1 + x * 0.7) * 0.3
+  + Math.sin(x * 9.1 - z * 7.7 + y * 3.3) * 0.15;
+
+/**
+ * 棉花糖：一整團平滑的蓬鬆雲朵，外面一層半透明的絨毛，再繞幾圈糖絲。
+ * 木棒尖端在 y=0，埋在雲朵中間。
+ */
+function makeCandy() {
+  const candy = new THREE.Group();
+  const geo = new THREE.SphereGeometry(0.42, 56, 40);
+  const pos = geo.attributes.position;
+  const d = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    d.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
+    // 上半部稍微寬一點，像剛從鍋裡捲起來的一大朵
+    const r = 0.42 * (1 + 0.11 * bumps(d.x * 1.4, d.y * 1.4, d.z * 1.4) + 0.04 * bumps(d.z * 4, d.x * 4, d.y * 4)) * (1 + d.y * 0.06);
+    pos.setXYZ(i, d.x * r, d.y * r * 1.12, d.z * r);
+  }
+  geo.computeVertexNormals();
+  const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color: '#fbe9ef', roughness: 1, metalness: 0, emissive: '#f7dbe4', emissiveIntensity: 0.25,
+  }));
+  const fuzz = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color: '#ffffff', roughness: 1, metalness: 0, transparent: true, opacity: 0.35, depthWrite: false,
+  }));
+  fuzz.scale.setScalar(1.07);
+  const wisps = new THREE.Group();
+  const wispMat = new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45 });
+  for (let k = 0; k < 5; k++) {
+    const pts = [];
+    const rad = 0.44 + (k % 3) * 0.03;
+    for (let j = 0; j <= 48; j++) {
+      const a = (j / 48) * TAU;
+      const wob = 1 + Math.sin(a * 5 + k) * 0.04;
+      pts.push(new THREE.Vector3(Math.cos(a) * rad * wob, Math.sin(a * 3 + k) * 0.03, Math.sin(a) * rad * wob));
+    }
+    const loop = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wispMat);
+    loop.rotation.set(k * 0.7, k * 1.3, k * 0.45);
+    wisps.add(loop);
+  }
+  const fluff = new THREE.Group();
+  fluff.position.y = 0.1; // 木棒尖端埋在雲朵中間
+  fluff.add(body, fuzz, wisps);
+  candy.add(fluff);
+  return candy;
+}
+
 export function createMachine() {
   const group = new THREE.Group();
 
@@ -52,7 +102,6 @@ export function createMachine() {
     haze: flat('#ffffff', { transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
     thread: new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }),
     stick: flat('#c9ac7e'),
-    candy: flat('#fbf7f2'),
     spoon: flat('#b98a5a', { side: THREE.DoubleSide }),
   };
 
@@ -149,23 +198,7 @@ export function createMachine() {
   const stick = new THREE.Group();
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 1.5, 6), m.stick);
   rod.position.y = 0.75;
-  // 棉花糖：一顆顆小雲朵沿著橢球表面排開，三種米白交錯，看起來蓬蓬的
-  const candy = new THREE.Group();
-  const candyMats = [m.candy, flat('#f1ebe3'), flat('#e7e0d7')];
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.3, 1), m.candy);
-  core.position.y = 0.3;
-  core.scale.set(1, 1.15, 1);
-  candy.add(core);
-  const PUFFS = 22;
-  for (let i = 0; i < PUFFS; i++) {
-    const v = 1 - (2 * (i + 0.5)) / PUFFS;
-    const ring = Math.sqrt(1 - v * v);
-    const a = i * 2.39996;
-    const r = 0.12 + ((i * 37) % 7) * 0.014;
-    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), candyMats[i % 3]);
-    puff.position.set(Math.cos(a) * ring * 0.32, 0.3 + v * 0.36, Math.sin(a) * ring * 0.32);
-    candy.add(puff);
-  }
+  const candy = makeCandy();
   stick.add(rod, candy);
   stick.visible = false;
   group.add(stick);
@@ -274,7 +307,7 @@ export function createMachine() {
       const L = ease(clamp01(lift));
       const a = stickAngle ?? collect * TAU * 3 + 0.6;
       const r = 0.82 * (1 - L);
-      stick.position.set(Math.cos(a) * r, lerp(0.82, 2.75, L), Math.sin(a) * r);
+      stick.position.set(Math.cos(a) * r, lerp(0.95, 2.55, L), Math.sin(a) * r);
       stick.rotation.set(L * Math.PI, 0, (1 - L) * 0.22 * Math.cos(a));
       stick.rotation.x += (1 - L) * 0.22 * -Math.sin(a);
       candy.scale.setScalar((0.18 + 0.82 * Math.pow(clamp01(collect), 0.7)) * (1 + 0.2 * L));
