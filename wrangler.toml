@@ -20,5 +20,7 @@ database_id = "79dae601-bf5e-4c38-ba22-4017d7d75e8f"
 OPENAI_MODEL = "gpt-5.4-mini-2026-03-17"
 # 每月 AI 花費上限（新台幣）。另外在 OpenAI 後台也要設一次上限。
 AI_MONTHLY_BUDGET_TWD = "700"
+# 每天花費上限：被亂用時最多停一天，不會整個月都用不了 AI
+AI_DAILY_BUDGET_TWD = "150"
 # 每整理一段話預留的額度
 NOTES_MAX_CALL_TWD = "0.3"

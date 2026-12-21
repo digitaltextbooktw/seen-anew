@@ -1,7 +1,8 @@
 /**
  * Cloudflare Worker：提供 site_v2 網頁，以及唯一一個 AI 功能 /api/notes（整理觀察句子）。
  * 不用登入；OpenAI 金鑰存在 Worker 的 secret，網頁拿不到。
- * 防亂用：只開放這一種用途、模型和提示寫死、每個連線來源限頻率、每月花費上限存在 D1（重新部署不歸零）。
+ * 防亂用：只開放這一種用途、模型和提示寫死、每個連線來源限頻率、每天和每月花費上限存在 D1（重新部署不歸零）。
+ * Origin 和 X-Requested-With 只擋別的網站借用，擋不住直接寫程式呼叫；真正的防線是花費上限。
  */
 import { openaiNotes, validateNotesInput, validateSentences } from '../server/notes.mjs';
 
@@ -24,7 +25,16 @@ function toMicro(value, name) {
   return n;
 }
 
-const monthTaipei = (now) => new Date(now + 8 * 3600000).toISOString().slice(0, 7);
+const dayTaipei = (now) => new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+
+/** 連線來源：IPv4 看整個位址；IPv6 一個人通常拿到一整段 /64，只看前 64 位元，免得換位址就能重新計次 */
+function clientKey(ip) {
+  if (!ip || !ip.includes(':')) return ip || 'unknown';
+  const [head, tail = ''] = ip.split('::');
+  const h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+  const full = ip.includes('::') ? [...h, ...Array(8 - h.length - t.length).fill('0'), ...t] : h;
+  return full.slice(0, 4).map((x) => x.toLowerCase().replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
 
 async function sha256(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -41,12 +51,18 @@ async function limit(db, id, max, windowMs, now) {
   if (!row || row.count > max) throw new ApiError(429, 'rate_limited');
 }
 
-/** 呼叫前先扣額度；超過每月上限就不扣、直接拒絕。失敗不退回，重試不會讓花費失控 */
-async function charge(db, month, cost, cap) {
-  const row = await db.prepare(`INSERT INTO budget (month, reserved) VALUES (?1, ?2)
-    ON CONFLICT(month) DO UPDATE SET reserved = reserved + ?2 WHERE reserved + ?2 <= ?3
-    RETURNING reserved`).bind(month, cost, cap).first();
-  if (!row) throw new ApiError(429, 'budget_exhausted');
+/**
+ * 呼叫前先扣額度，失敗不退回，重試不會讓花費失控。budget 表的 month 欄放 YYYY-MM-DD（每天）或 YYYY-MM（每月）。
+ * 先扣當天：當天用完時，當月一毛都不動；當天扣了但當月已用完，多扣的只會讓當天更早停，不會多花錢。
+ */
+async function charge(db, now, cost, monthCap, dayCap) {
+  const day = dayTaipei(now);
+  for (const [key, cap] of [[day, dayCap], [day.slice(0, 7), monthCap]]) {
+    const row = await db.prepare(`INSERT INTO budget (month, reserved) VALUES (?1, ?2)
+      ON CONFLICT(month) DO UPDATE SET reserved = reserved + ?2 WHERE reserved + ?2 <= ?3
+      RETURNING reserved`).bind(key, cost, cap).first();
+    if (!row) throw new ApiError(429, 'budget_exhausted');
+  }
 }
 
 async function readJson(request) {
@@ -74,22 +90,22 @@ async function api(request, env, ctx, url) {
   if (env.OPENAI_MODEL !== MODEL) throw new Error('unsupported model');
 
   const cap = toMicro(env.AI_MONTHLY_BUDGET_TWD, 'AI_MONTHLY_BUDGET_TWD');
+  const dayCap = toMicro(env.AI_DAILY_BUDGET_TWD, 'AI_DAILY_BUDGET_TWD');
   const cost = toMicro(env.NOTES_MAX_CALL_TWD, 'NOTES_MAX_CALL_TWD');
-  if (cap > 700e6 || cost > cap) throw new Error('budget out of range');
+  if (cap > 700e6 || dayCap > cap || cost > dayCap) throw new Error('budget out of range');
 
   const now = Date.now();
   const db = env.DB;
-  const ip = await sha256(`ip:${request.headers.get('cf-connecting-ip') || 'unknown'}`);
-  // 一個人一分鐘說不到 20 段；全站一天 3000 次已遠超過自己用的量
+  const ip = await sha256(`ip:${clientKey(request.headers.get('cf-connecting-ip'))}`);
+  // 一個人一分鐘說不到 20 段；全站每天的量由每日花費上限管
   await limit(db, `notes-minute:${ip}`, 20, 60000, now);
   await limit(db, `notes-day:${ip}`, 300, 86400000, now);
-  await limit(db, 'notes-site-day', 3000, 86400000, now);
   if (Math.random() < 0.02) ctx.waitUntil(db.prepare('DELETE FROM rates WHERE expires <= ?1').bind(now).run());
 
   const input = validateNotesInput(await readJson(request));
   if (!input) throw new ApiError(400, 'invalid_input');
 
-  await charge(db, monthTaipei(now), cost, cap);
+  await charge(db, now, cost, cap, dayCap);
   // Workers 的 fetch 不支援 redirect: 'error'，改成 manual：被轉址時拿到 3xx，當成失敗
   const fetchNoRedirect = (u, init) => fetch(u, { ...init, redirect: 'manual' });
   let sentences = null;
