@@ -119,7 +119,8 @@ let inlineHash = null; // index.html 裡 importmap 的 hash，給 CSP 用
 async function securityHeaders(env, url) {
   if (inlineHash === null) {
     const index = await (await env.ASSETS.fetch(new URL('/', url))).text();
-    const importMap = index.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1] || '';
+    // 瀏覽器解析 HTML 時會把 CRLF 轉成 LF 再算 hash，這裡也要先轉
+    const importMap = (index.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1] || '').replace(/\r\n?/g, '\n');
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(importMap));
     inlineHash = btoa(String.fromCharCode(...new Uint8Array(buf)));
   }
