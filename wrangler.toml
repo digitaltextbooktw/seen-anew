@@ -1,6 +1,6 @@
 # Cloudflare Worker：網頁 + 觀察句子整理（/api/notes）。部署：npx wrangler deploy
 # OpenAI 金鑰用 `npx wrangler secret put OPENAI_API_KEY` 存成 secret，不要寫進這個檔案。
-name = "xiangshenme"
+name = "seen-anew"
 main = "worker/index.mjs"
 compatibility_date = "2026-12-01"
 workers_dev = true
