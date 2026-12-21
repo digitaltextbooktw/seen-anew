@@ -850,10 +850,13 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
 .t-size { --tc: #4f9233; }
 .t-sense { --tc: #d27a17; }
 .t-meta { --tc: #9b4fc4; }
+.t-act { --tc: #128a84; }
+.t-change { --tc: #8a6a2a; }
 
 /* 課文句子：劃線的詞上方直接標分類 */
-.ls-cap { padding-top: 20px; }
-.ls-cap .u { position: relative; display: inline-block; margin: 0 3px; border-bottom: 3px solid var(--tc); }
+/* 行高拉大：句子折成兩行時，第二行的標籤落在兩行之間的空隙 */
+.ls-cap { padding-top: 8px; }
+.ls-cap .u { position: relative; display: inline-block; margin: 0 3px; line-height: 1.5; border-bottom: 3px solid var(--tc); }
 .ls-cap .u::before {
   content: attr(data-label);
   position: absolute;
@@ -899,6 +902,7 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
 .ls-cmp > div { display: grid; grid-template-columns: 3em auto; align-items: end; column-gap: 12px; }
 .ls-cmp dt { padding-bottom: 6px; font-size: var(--fs-label); color: var(--muted); text-align: right; }
 .ls-cmp dd { margin: 0; font-size: 24px; line-height: 1.5; }
+.ls-cmp dd.ls-cap { line-height: 2.4; margin-bottom: -0.45em; } /* 抵掉最後一行多出的下方行距，跟「作者」對齊 */
 .ls-next { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .lesson .ls-next { justify-content: flex-start; }
 

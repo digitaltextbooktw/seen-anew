@@ -4,7 +4,7 @@ import * as THREE from 'three';
  * 課文裡的棉花糖機：底座（裡面是馬達）、中央的加熱頭（課文的「神祕的黑洞」）、
  * 鋁片圍成的集糖槽（「圓形劇場」）、透明防風玻璃。
  * 每個部位用自己的材質，才能單獨亮起來。
- * update() 收到的進度都是 0→1：pour 倒糖、heat 加熱、spin 旋轉、collect 收集、lift 拿起來。
+ * update() 收到的進度都是 0→1：pour 倒糖、heat 加熱、spin 旋轉、collect 收集、lift 拿起來、bite 咬一口。
  */
 
 const TAU = Math.PI * 2;
@@ -59,9 +59,9 @@ function makeCandy() {
     pos.setXYZ(i, d.x * r, d.y * r * 1.12, d.z * r);
   }
   geo.computeVertexNormals();
-  const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-    color: '#f4c8d6', roughness: 1, metalness: 0,
-  }));
+  const whole = pos.array.slice();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: '#f4c8d6', roughness: 1, metalness: 0 });
+  const body = new THREE.Mesh(geo, bodyMat);
   const fuzz = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
     color: '#fbe4ec', roughness: 1, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false,
   }));
@@ -84,7 +84,42 @@ function makeCandy() {
   fluff.position.y = 0.1; // 木棒尖端埋在雲朵中間
   fluff.add(body, fuzz, wisps);
   candy.add(fluff);
-  return candy;
+
+  /**
+   * 咬一口：右上側挖掉三個上下並排的小球，輪廓上看得到一排齒痕。
+   * 棉花糖拿起來時整支翻過來，所以這裡的方向是翻過來之前的（y、z 相反）。
+   */
+  const BITE_DIR = new THREE.Vector3(0.82, -0.3, -0.48).normalize();
+  const SIDE = new THREE.Vector3(0, 1, 0).cross(BITE_DIR).normalize();
+  const ALONG = BITE_DIR.clone().cross(SIDE).normalize();
+  const cuts = [-1, 0, 1].map((s) => ({
+    c: BITE_DIR.clone().multiplyScalar(0.5).addScaledVector(ALONG, s * 0.16),
+    r: s ? 0.19 : 0.23,
+  }));
+  let bitten = false;
+  function setBitten(on) {
+    if (on === bitten) return;
+    bitten = on;
+    const a = pos.array;
+    a.set(whole);
+    if (on) {
+      const p = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        p.fromArray(a, i * 3);
+        for (const { c, r } of cuts) {
+          const d = p.distanceTo(c);
+          if (d < r) p.sub(c).multiplyScalar(r / Math.max(d, 1e-4)).add(c);
+        }
+        p.toArray(a, i * 3);
+      }
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    // 繞在外面的糖絲會橫過缺口，咬過就收起來
+    wisps.visible = !on;
+  }
+
+  return { candy, bodyMat, setBitten };
 }
 
 export function createMachine() {
@@ -198,8 +233,9 @@ export function createMachine() {
   const stick = new THREE.Group();
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 1.5, 6), m.stick);
   rod.position.y = 0.75;
-  const candy = makeCandy();
+  const { candy, bodyMat: candyMat, setBitten } = makeCandy();
   stick.add(rod, candy);
+  let chomp = 1; // 咬下去那一下的縮放，0→1
   stick.visible = false;
   group.add(stick);
 
@@ -214,9 +250,10 @@ export function createMachine() {
     bowl: [m.bowl],
     shield: [m.shield],
     stick: [m.stick],
+    candy: [candyMat],
     all: [m.base, m.panel, m.head, m.bowl, m.shield],
   };
-  const lit = [m.base, m.panel, m.head, m.hole, m.bowl, m.shield, m.stick];
+  const lit = [m.base, m.panel, m.head, m.hole, m.bowl, m.shield, m.stick, candyMat];
   let highlight = null;
 
   let speed = 0;
@@ -227,7 +264,7 @@ export function createMachine() {
   const _e = new THREE.Euler();
 
   function update(dt, t, st) {
-    const { pour = 0, heat = 0, spin = 0, collect = 0, lift = 0, active = null, stickAngle = null, stickReady = false } = st;
+    const { pour = 0, heat = 0, spin = 0, collect = 0, lift = 0, bite = 0, active = null, stickAngle = null, stickReady = false } = st;
 
     /* 部位亮起來：目標部位一明一暗；加熱時加熱頭泛紅 */
     const pulse = 0.5 + 0.5 * Math.sin(t * 6);
@@ -310,15 +347,29 @@ export function createMachine() {
       stick.position.set(Math.cos(a) * r, lerp(0.95, 2.55, L), Math.sin(a) * r);
       stick.rotation.set(L * Math.PI, 0, (1 - L) * 0.22 * Math.cos(a));
       stick.rotation.x += (1 - L) * 0.22 * -Math.sin(a);
-      candy.scale.setScalar((0.18 + 0.82 * Math.pow(clamp01(collect), 0.7)) * (1 + 0.2 * L));
+      /* 咬一口：缺口轉到正面停住，咬下去時整朵縮一下再彈回來 */
+      const bit = bite >= 1;
+      if (bit && candy.userData.bitten !== true) chomp = 0;
+      candy.userData.bitten = bit;
+      setBitten(bit);
+      chomp = Math.min(1, chomp + dt / 0.35);
+      const squash = 1 - 0.1 * Math.sin(chomp * Math.PI);
+      candy.scale.setScalar((0.18 + 0.82 * Math.pow(clamp01(collect), 0.7)) * (1 + 0.2 * L) * squash);
       candy.visible = collect > 0;
-      if (L >= 1) candy.rotation.y += dt * 0.4;
+      if (bit) candy.rotation.y = lerp(candy.rotation.y, Math.round(candy.rotation.y / TAU) * TAU, Math.min(dt * 5, 1));
+      else if (L >= 1) candy.rotation.y += dt * 0.4;
     }
   }
 
+  const _c = new THREE.Vector3();
   return {
     group,
     update,
+    /** 棉花糖中心在世界座標的位置（點棉花糖用） */
+    candyWorld() {
+      group.updateMatrixWorld(true);
+      return candy.children[0].getWorldPosition(_c);
+    },
     setHighlight(key) { highlight = key && PARTS[key] ? key : null; },
     get highlight() { return highlight; },
   };

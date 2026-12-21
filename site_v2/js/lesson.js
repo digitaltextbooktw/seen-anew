@@ -1,26 +1,26 @@
 import * as THREE from 'three';
 import { createMachine, makeSpoon, HOLE_Y } from './models/machine.js';
-import { TAGS, LESSON_STEPS, HOW, OBSERVE, OBS_KEYS, AUTHOR_LINK } from './data/lesson.js';
+import { TAGS, LESSON_STEPS, HOW, OBSERVE, OBS_KEYS, AUTHOR_LINKS } from './data/lesson.js';
 import { store, esc } from './store.js';
 import { ICON } from './icons.js';
 
 /**
  * 課文入口〈童年‧夏日‧棉花糖〉，步驟跟素材庫一樣是「觀察 → 聯想」：
- * 觀察：拖勺子倒糖 → 長按加熱頭（機器接著自己轉出糖絲）→ 拿木棒繞圈收集。
+ * 觀察：拖勺子倒糖（外形）→ 長按加熱頭，機器自己轉出糖絲（動作）→ 拿木棒繞圈收集（變化）→ 咬一口（材質）。
  *   每做完一段，學生先說看到什麼（選詞或自己打），再出現作者寫的句子對照，按下一步繼續。
- * 聯想：作者看到棉花糖蓬鬆，想到雲；學生替自己的三個觀察各想一個「像什麼」。
+ * 聯想：先一頁看課文裡作者的聯想（棉花糖像雲……），按下一步換學生替自己的每個觀察各想一個「像什麼」。
  */
 
 const SHADOW = '#ededed';
 const TILT = 0.5;
-const DONE = { pour: 1, heat: 1, spin: 1, collect: 1 };
+const DONE = { pour: 1, heat: 1, spin: 1, collect: 1, bite: 1 };
 const TIME = { pour: 1.6, heat: 1.3, spin: 2.4 };
 const LAPS = 2; // 木棒要繞的圈數
 const SPOON_REST = new THREE.Vector3(0.8, -0.72, 2.6);
-const KEY_ACT = { pour: '倒糖', heat: '加熱', collect: '收集' };
-// 寫進素材庫時歸的角度：砂糖粒、糖絲是做的過程，棉花糖是成品的樣子
-const ANGLE = { pour: 'change', spin: 'change', collect: 'shape' };
+const KEY_ACT = { pour: '倒糖', heat: '加熱', collect: '收集', bite: '咬一口' };
 const LIBRARY_ID = 'cottoncandy';
+// 存檔格式：第 2 版起四段各看一種類型，舊版的糖絲、棉花糖題目不同，答案不沿用
+const VERSION = 2;
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -53,7 +53,7 @@ export function createLesson(stage, { el }) {
   holder.visible = false;
   stage.scene.add(holder);
 
-  const prog = { pour: 0, heat: 0, spin: 0, collect: 0 };
+  const prog = { pour: 0, heat: 0, spin: 0, collect: 0, bite: 0 };
   let lift = 0;
   let step = 'observe';
   let pouring = false;
@@ -63,20 +63,44 @@ export function createLesson(stage, { el }) {
   let stir = null;        // 攪動：{ a }
   let stickAngle = 0.6;
   let shown = null;       // 畫面下方目前顯示的是哪一段
-  const said = { pour: false, spin: false, collect: false }; // 這一段學生說過看到什麼了
-  const ack = { pour: false, spin: false };                  // 對照過作者的句子、按了下一步
+  let mine = false;       // 聯想：false 看作者的，true 換自己想
+  const said = { pour: false, spin: false, collect: false, bite: false }; // 這一段學生說過看到什麼了
+  const ack = { pour: false, spin: false, collect: false };              // 對照過作者的句子、按了下一步
   const target = { x: 0, y: 0, size: 1 };
   const cur = { x: 0, y: 0, size: 1 };
 
-  const blank = () => ({ pour: '', spin: '', collect: '' });
-  if (!store.data.lesson || !store.data.lesson.obs) store.data.lesson = { obs: blank(), links: blank() };
-  const answer = store.data.lesson;
+  const blank = () => ({ pour: '', spin: '', collect: '', bite: '' });
+  const answer = loadAnswer();
+
+  /** 讀存檔；舊版只留題目沒變的倒糖，其他段的答案和素材庫裡對應的紀錄一起清掉 */
+  function loadAnswer() {
+    const old = store.data.lesson;
+    if (old && old.v === VERSION) return old;
+    const next = { v: VERSION, obs: blank(), links: blank() };
+    if (old && old.obs) {
+      next.obs.pour = old.obs.pour || '';
+      next.links.pour = (old.links && old.links.pour) || '';
+      const keep = new Set(['lesson-pour']);
+      const notes = store.notes(LIBRARY_ID);
+      const project = store.project(LIBRARY_ID);
+      for (let i = notes.length - 1; i >= 0; i--) {
+        if (notes[i].via === 'lesson' && !keep.has(notes[i].id)) {
+          if (project.pick === `${notes[i].id}-like`) project.pick = null;
+          notes.splice(i, 1);
+        }
+      }
+    }
+    store.data.lesson = next;
+    store.save();
+    return next;
+  }
 
   const phase = () => {
     if (prog.pour < 1) return 'pour';
     if (prog.heat < 1) return 'heat';
     if (prog.spin < 1) return 'spin';
     if (prog.collect < 1) return 'collect';
+    if (prog.bite < 1) return 'bite';
     return 'done';
   };
 
@@ -91,7 +115,8 @@ export function createLesson(stage, { el }) {
     if (p === 'heat') return ack.pour ? { key: 'how-heat', how: 'heat' } : after('pour');
     if (p === 'spin') return { key: 'spin' };
     if (p === 'collect') return ack.spin ? { key: 'how-collect', how: 'collect' } : after('spin');
-    return { ...after('collect'), done: true };
+    if (p === 'bite') return ack.collect ? { key: 'how-bite', how: 'bite' } : after('collect');
+    return { ...after('bite'), done: true };
   };
   /** 現在可以做這個動作嗎：要先說完看到什麼、看過作者的句子 */
   const can = (k) => step === 'observe' && ui().how === k;
@@ -190,16 +215,25 @@ export function createLesson(stage, { el }) {
         <span class="ls-seen">${esc(answer.obs[k])}</span>
         <label class="ls-like">像<input class="ls-in" data-link="${k}" maxlength="12" value="${esc(answer.links[k])}" aria-label="${esc(OBSERVE[k].thing + answer.obs[k])}，像什麼"></label>
       </li>`).join('');
-    const a = AUTHOR_LINK;
+    if (!mine) {
+      const author = AUTHOR_LINKS.map((a) => `
+        <li class="ls-row author">
+          <span class="ls-thing">${esc(a.thing)}</span>
+          <span class="ls-seen">${esc(a.seen)}</span>
+          <span class="ls-like">像<b>${esc(a.like)}</b></span>
+        </li>`).join('');
+      return `
+        <section class="panel lesson" aria-label="作者的聯想">
+          <ul class="ls-rows">
+            <li class="ls-who">作者</li>
+            ${author}
+          </ul>
+          <div class="ls-next"><button type="button" class="btn solid" data-mine>下一步</button></div>
+        </section>`;
+    }
     return `
-      <section class="panel lesson" aria-label="聯想">
+      <section class="panel lesson" aria-label="我的聯想">
         <ul class="ls-rows">
-          <li class="ls-who">作者</li>
-          <li class="ls-row author">
-            <span class="ls-thing">${esc(a.thing)}</span>
-            <span class="ls-seen">${esc(a.seen)}</span>
-            <span class="ls-like">像<b>${esc(a.like)}</b></span>
-          </li>
           ${rows ? `<li class="ls-who">我</li>${rows}` : ''}
         </ul>
         ${rows ? '<div class="ls-next"><a class="btn solid" href="#/">一起來觀察更多東西吧！</a></div>'
@@ -249,8 +283,9 @@ export function createLesson(stage, { el }) {
       if (project.pick === linkId) project.pick = null;
       return;
     }
-    const note = i >= 0 ? notes[i] : { id, angle: ANGLE[k], text: '', source: 'seen', via: 'lesson', links: [] };
+    const note = i >= 0 ? notes[i] : { id, angle: OBSERVE[k].angle, text: '', source: 'seen', via: 'lesson', links: [] };
     if (i < 0) notes.push(note);
+    note.angle = OBSERVE[k].angle;
     note.text = OBSERVE[k].thing + answer.obs[k];
     const like = (answer.links[k] || '').trim();
     note.links = note.links.filter((l) => l.id !== linkId);
@@ -274,12 +309,24 @@ export function createLesson(stage, { el }) {
   function onClick(ev) {
     const pick = ev.target.closest('[data-obs]');
     if (pick) { saveObs(ui().obs, pick.dataset.obs); return; }
+    if (ev.target.closest('[data-mine]')) {
+      mine = true;
+      render();
+      // 游標放進第一個還沒填的「像」，都填過就放第一格的字尾
+      const ins = [...el.querySelectorAll('.ls-in')];
+      const first = ins.find((x) => !x.value) || ins[0];
+      if (first) {
+        first.focus({ preventScroll: true });
+        first.setSelectionRange(first.value.length, first.value.length);
+      }
+      return;
+    }
     const ok = ev.target.closest('[data-ack]');
     if (ok) { ack[ok.dataset.ack] = true; syncObserve(); return; }
     if (ev.target.closest('[data-remake]')) {
-      Object.assign(prog, { pour: 0, heat: 0, spin: 0, collect: 0 });
-      Object.assign(said, { pour: false, spin: false, collect: false });
-      Object.assign(ack, { pour: false, spin: false });
+      Object.assign(prog, { pour: 0, heat: 0, spin: 0, collect: 0, bite: 0 });
+      Object.assign(said, { pour: false, spin: false, collect: false, bite: false });
+      Object.assign(ack, { pour: false, spin: false, collect: false });
       lift = 0;
       stickAngle = 0.6;
       hand.position.copy(SPOON_REST);
@@ -289,6 +336,7 @@ export function createLesson(stage, { el }) {
     if (ev.target.closest('.sr-act')) {
       const k = ui().how;
       if (k === 'pour') pouring = true;
+      else if (k === 'bite') bite();
       else if (k) auto = k;
     }
   }
@@ -325,8 +373,25 @@ export function createLesson(stage, { el }) {
   function inBowl(ev) {
     return bowlPolar(ev.clientX, ev.clientY).r < 1.7;
   }
+  function hitCandy(ev) {
+    const w = machine.candyWorld();
+    const s = stage.toScreen(w.x, w.y, w.z);
+    return Math.hypot(ev.clientX - s.x, ev.clientY - s.y) < Math.max(56, pxPerUnit() * 0.6);
+  }
+  /** 棉花糖拿到上方之後才能咬 */
+  const canBite = () => can('bite') && lift >= 1;
+  function bite() {
+    if (!canBite()) return;
+    prog.bite = 1;
+    syncObserve();
+  }
 
   function cDown(ev) {
+    if (canBite() && hitCandy(ev)) {
+      bite();
+      cursor(ev);
+      return;
+    }
     if (can('pour') && !pouring && hitSpoon(ev)) {
       const h = screenToHolder(ev.clientX, ev.clientY);
       grab = { dx: hand.position.x - h.x, dy: hand.position.y - h.y };
@@ -373,6 +438,7 @@ export function createLesson(stage, { el }) {
     else if (can('pour') && !pouring && hitSpoon(ev)) c = 'grab';
     else if (can('heat') && hitHead(ev)) c = 'pointer';
     else if (can('collect') && inBowl(ev)) c = 'grab';
+    else if (canBite() && hitCandy(ev)) c = 'pointer';
     stage.canvas.style.cursor = c;
   }
   const cHover = (ev) => { if (!grab && !stir) cursor(ev); };
@@ -419,10 +485,11 @@ export function createLesson(stage, { el }) {
 
     const link = step === 'link';
     const p = link ? 'done' : phase();
-    // 要操作的地方一閃一閃：倒糖、加熱時是加熱頭，收集時是木棒
+    // 要操作的地方一閃一閃：倒糖、加熱時是加熱頭，收集時是木棒，咬一口時是棉花糖
     const how = link ? null : ui().how;
     const busy = heating || stir || auto || pouring;
-    machine.setHighlight(busy ? null : how === 'pour' || how === 'heat' ? 'spinner' : how === 'collect' ? 'stick' : null);
+    const part = { pour: 'spinner', heat: 'spinner', collect: 'stick', bite: 'candy' }[how] || null;
+    machine.setHighlight(busy || (how === 'bite' && lift < 1) ? null : part);
     const active = heating || auto === 'heat' ? 'heat' : p === 'spin' ? 'spin' : stir || auto === 'collect' ? 'collect' : null;
     machine.update(dt, t, {
       ...(link ? DONE : prog),
@@ -455,6 +522,7 @@ export function createLesson(stage, { el }) {
     enter(next) {
       const first = !holder.visible;
       step = LESSON_STEPS.some((s) => s.id === next) ? next : 'observe';
+      mine = false;
       grab = null; heating = false; stir = null; auto = null;
       if (step !== 'observe' && pouring) { prog.pour = 1; pouring = false; }
       if (first) {
