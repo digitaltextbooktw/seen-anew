@@ -109,7 +109,9 @@ export async function openaiNotes(input, config, fetchImpl = fetch) {
       chunks.push(value);
     }
   } catch (error) { await reader.cancel(); throw error; }
-  const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const all = new Uint8Array(bytes); let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.length; }
+  const data = JSON.parse(new TextDecoder().decode(all));
   if (data.status !== 'completed' || !Array.isArray(data.output)) throw new Error('provider_incomplete');
   const messages = data.output.filter((o) => o.type === 'message');
   if (messages.length !== 1 || messages[0].role !== 'assistant' || messages[0].status !== 'completed' || !Array.isArray(messages[0].content)) throw new Error('provider_shape');

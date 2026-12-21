@@ -6,3 +6,5 @@ artifacts/model-review/*.json
 .runtime/
 node_modules/
 coverage/
+.dev.vars
+.wrangler/

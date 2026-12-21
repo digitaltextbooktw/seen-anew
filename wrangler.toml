@@ -1,0 +1,24 @@
+# Cloudflare Worker：網頁 + 觀察句子整理（/api/notes）。部署：npx wrangler deploy
+# OpenAI 金鑰用 `npx wrangler secret put OPENAI_API_KEY` 存成 secret，不要寫進這個檔案。
+name = "xiangshenme"
+main = "worker/index.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./site_v2"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "xiangshenme"
+database_id = "79dae601-bf5e-4c38-ba22-4017d7d75e8f"
+
+[vars]
+OPENAI_MODEL = "gpt-5.4-mini-2026-03-17"
+# 每月 AI 花費上限（新台幣）。另外在 OpenAI 後台也要設一次上限。
+AI_MONTHLY_BUDGET_TWD = "700"
+# 每整理一段話預留的額度
+NOTES_MAX_CALL_TWD = "0.3"
