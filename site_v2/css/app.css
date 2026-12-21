@@ -843,8 +843,6 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
 #lesson-link { padding: 10px 12px; font-size: 15px; white-space: nowrap; box-shadow: inset 0 0 0 1.5px var(--ink); }
 #lesson-link:hover { background: var(--tone); }
 
-body[data-mode="lesson"] { background: #f1efea; }
-
 /* 課本「語文讀寫」的分類色 */
 .t-num { --tc: #7a62c9; }
 .t-color { --tc: #d0567f; }
@@ -923,7 +921,7 @@ body[data-mode="lesson"] { background: #f1efea; }
   align-items: baseline;
   column-gap: 14px;
   padding: 10px 0;
-  border-top: 1px solid #e2ded6;
+  border-top: 1px solid var(--rule);
   font-size: 20px;
 }
 .ls-thing { font-size: 16px; color: var(--muted); }

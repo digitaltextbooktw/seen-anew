@@ -11,14 +11,16 @@ import { ICON } from './icons.js';
  * 聯想：作者看到棉花糖蓬鬆，想到雲；學生替自己的三個觀察各想一個「像什麼」。
  */
 
-const BG = '#f1efea';
-const SHADOW = '#e2ded6';
+const SHADOW = '#ededed';
 const TILT = 0.5;
 const DONE = { pour: 1, heat: 1, spin: 1, collect: 1 };
 const TIME = { pour: 1.6, heat: 1.3, spin: 2.4 };
 const LAPS = 2; // 木棒要繞的圈數
 const SPOON_REST = new THREE.Vector3(0.8, -0.72, 2.6);
 const KEY_ACT = { pour: '倒糖', heat: '加熱', collect: '收集' };
+// 寫進素材庫時歸的角度：砂糖粒、糖絲是做的過程，棉花糖是成品的樣子
+const ANGLE = { pour: 'change', spin: 'change', collect: 'shape' };
+const LIBRARY_ID = 'cottoncandy';
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -230,6 +232,33 @@ export function createLesson(stage, { el }) {
     sr.textContent = u.how ? KEY_ACT[u.how] : '';
   }
 
+  /* ---------- 寫進素材庫的棉花糖 ---------- */
+
+  /**
+   * 課文裡的一段觀察和它的聯想，同步成素材庫棉花糖的一筆紀錄。
+   * 每段用固定的 id，重做或改字時更新同一筆；聯想填了就設為想像步驟要用的那一個（原本沒選的話）。
+   */
+  function syncLibrary(k) {
+    const notes = store.notes(LIBRARY_ID);
+    const project = store.project(LIBRARY_ID);
+    const id = `lesson-${k}`;
+    const linkId = `${id}-like`;
+    const i = notes.findIndex((n) => n.id === id);
+    if (!answer.obs[k]) {
+      if (i >= 0) notes.splice(i, 1);
+      if (project.pick === linkId) project.pick = null;
+      return;
+    }
+    const note = i >= 0 ? notes[i] : { id, angle: ANGLE[k], text: '', source: 'seen', via: 'lesson', links: [] };
+    if (i < 0) notes.push(note);
+    note.text = OBSERVE[k].thing + answer.obs[k];
+    const like = (answer.links[k] || '').trim();
+    note.links = note.links.filter((l) => l.id !== linkId);
+    if (like) note.links.unshift({ id: linkId, like });
+    if (like && !project.pick) project.pick = linkId;
+    if (!like && project.pick === linkId) project.pick = null;
+  }
+
   /* ---------- 面板事件 ---------- */
 
   function saveObs(k, text) {
@@ -237,6 +266,7 @@ export function createLesson(stage, { el }) {
     if (!t) return;
     answer.obs[k] = t;
     said[k] = true;
+    syncLibrary(k);
     store.save();
     syncObserve();
   }
@@ -274,6 +304,7 @@ export function createLesson(stage, { el }) {
     const k = ev.target.dataset.link;
     if (!k) return;
     answer.links[k] = ev.target.value;
+    syncLibrary(k);
     store.save();
   }
 
@@ -427,9 +458,8 @@ export function createLesson(stage, { el }) {
       grab = null; heating = false; stir = null; auto = null;
       if (step !== 'observe' && pouring) { prog.pour = 1; pouring = false; }
       if (first) {
+        stage.resetLook();
         stage.flat();
-        stage.scene.background.set(BG);
-        stage.light(1);
         holder.visible = true;
         const c = stage.canvas;
         c.addEventListener('pointerdown', cDown);
