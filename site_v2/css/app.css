@@ -253,11 +253,12 @@ body[data-mode="write"] #steps { background: var(--ground); }
 .panel {
   position: fixed;
   z-index: 10;
-  top: calc(var(--top) + 12px);
+  /* 左、上多留 12px 內距給麥克風的脈動圈，外框同步放大，內容位置不變 */
+  top: var(--top);
   right: 0;
   bottom: var(--bottom);
-  width: min(42vw, 560px);
-  padding: 4px 40px 24px 4px;
+  width: calc(min(42vw, 560px) + 12px);
+  padding: 16px 40px 24px 16px;
   overflow-y: auto;
 }
 
@@ -353,7 +354,7 @@ button.chip { cursor: pointer; touch-action: manipulation; }
 .ring .node.nudge { animation: nudge 1.6s ease-in-out 3; }
 @keyframes nudge { 50% { border-color: var(--ink); color: var(--ink); background: var(--tone); } }
 
-.say { --say-h: 56px; display: flex; gap: 10px; align-items: flex-end; width: 100%; }
+.say { --say-h: 56px; display: flex; gap: 16px; align-items: flex-end; width: 100%; }
 .mic {
   flex: none;
   width: var(--say-h);
@@ -369,8 +370,8 @@ button.chip { cursor: pointer; touch-action: manipulation; }
 .mic:hover { background: #000; transform: scale(1.04); }
 .mic:active { transform: scale(.97); }
 .mic svg { width: 24px; height: 24px; }
-.mic.on { animation: live 1.2s ease-in-out infinite; box-shadow: 0 0 0 6px var(--tone-2); }
-@keyframes live { 50% { box-shadow: 0 0 0 12px var(--tone); } }
+.mic.on { animation: live 1.2s ease-in-out infinite; box-shadow: 0 0 0 5px var(--tone-2); }
+@keyframes live { 50% { box-shadow: 0 0 0 9px var(--tone); } }
 .say textarea {
   flex: 1;
   min-width: 0;
@@ -984,7 +985,7 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
   }
   .node { height: 44px; padding: 0 16px; font-size: 16px; }
   .prompt .ask-q { font-size: 19px; }
-  .say { gap: 8px; }
+  .say { gap: 14px; }
   .tray { max-height: 88px; }
   #ui-observe[data-view="talk"] .poses { left: 50%; top: calc(var(--top) + 4px); transform: translateX(-50%); flex-direction: row; }
   .poses { left: 50%; bottom: auto; top: calc(50vh - 70px); }
