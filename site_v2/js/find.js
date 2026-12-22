@@ -23,6 +23,7 @@ export function createFind(stage, { el }) {
   let spoken = '';
   let heardAt = 'all'; // 開始收音時選的那一頁
   let down = null;
+  let fadeTimer = 0;
   let ctx = null;      // 這次進來認出的物件和看點，出題時用
   let assetName = '';  // 離開後才收到的語音也要知道在講哪個素材
   let asking = false;  // 背景正在請 AI 出題
@@ -51,8 +52,13 @@ export function createFind(stage, { el }) {
     }];
     objects.forEach((o) => {
       // 物件那一頁鏡頭只對準它自己：名牌的延伸、它跟別人的關係、大小、視角、感官輪流問
-      const mine = spots.filter((s) => s.kind !== 'all' && s.parts.some((p) => p.uid === o.uid));
+      const mine = spots.filter((s) => s.kind !== 'all' && s.kind !== 'eye' && s.parts.some((p) => p.uid === o.uid));
       tabs.push({ key: `o:${o.uid}`, name: nameOf(o), uids: [o.uid], asks: group(mine, () => [o.uid]) });
+    });
+    // 有眼睛的物件（人、動物、貼了眼睛的東西）多一頁：從它的眼睛看出去
+    spots.filter((s) => s.kind === 'eye').slice(0, 3).forEach((s) => {
+      const o = objects.find((x) => x.uid === s.parts[0].uid);
+      tabs.push({ key: `e:${o.uid}`, name: nameOf(o), eye: o.uid, uids: [o.uid], asks: s.qs.map((q) => ({ q, uids: [o.uid] })) });
     });
     return { objects, spots };
   }
@@ -102,7 +108,7 @@ export function createFind(stage, { el }) {
     const big = () => new TextEncoder().encode(JSON.stringify(input)).length > 3800;
     while (big() && input.said.length) input.said.shift();
     while (big() && input.objects.some((o) => o.notes.length)) input.objects.forEach((o) => o.notes.pop());
-    return { input, keys: list.map((o) => `o:${o.uid}`) };
+    return { input, keys: list.map((o, i) => ({ tab: `o:${o.uid}`, eye: `e:${o.uid}`, ask: input.objects[i].ask })) };
   }
 
   const hash = (text) => { let h = 5381; for (const c of text) h = ((h * 33) ^ c.codePointAt(0)) >>> 0; return h.toString(36); };
@@ -123,8 +129,15 @@ export function createFind(stage, { el }) {
     };
     apply(tabOf('all'), found.all, null);
     found.objects.forEach((o) => {
-      const tab = tabOf(keys[Number(o.id.slice(1))]);
-      apply(tab, o.questions, tab ? tab.uids : null);
+      const k = keys[Number(o.id.slice(1))];
+      if (!k) return;
+      const tab = tabOf(k.tab);
+      const eye = tabOf(k.eye);
+      // 視角方向的題放到「眼睛」那一頁；題數對不上方向時就全部留在物件那一頁
+      const split = eye && o.questions.length === k.ask.length;
+      const isView = (q, i) => split && k.ask[i] === 'view';
+      apply(tab, o.questions.filter((q, i) => !isView(q, i)), tab ? tab.uids : null);
+      if (split) apply(eye, o.questions.filter(isView), eye.uids);
     });
     refreshNext();
   }
@@ -227,7 +240,7 @@ export function createFind(stage, { el }) {
 
   function renderTabs() {
     el.querySelector('.find-tabs').innerHTML = `<i aria-hidden="true"></i>${tabs.map((t) => `
-      <button type="button" role="radio" aria-checked="${t.key === open}" data-tab="${esc(t.key)}">${esc(t.name)}</button>`).join('')}`;
+      <button type="button" role="radio" aria-checked="${t.key === open}" data-tab="${esc(t.key)}"${t.eye ? ` class="eye" aria-label="${esc(t.name)}的視角" title="${esc(t.name)}的視角"` : ''}>${t.eye ? ICON.eye : ''}${esc(t.name)}</button>`).join('')}`;
     moveThumb();
   }
 
@@ -273,7 +286,23 @@ export function createFind(stage, { el }) {
     el.querySelectorAll('.find-tabs button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tab === open)));
     moveThumb();
     renderPanel(true);
-    view.focus(askOf(tabOf(open)).uids);
+    showView();
+  }
+
+  /** 鏡頭對準這一頁：一般的頁滑過去；進出「眼睛」那一頁是換鏡頭，畫面淡出再淡入 */
+  function showView() {
+    const tab = tabOf(open);
+    const go = () => {
+      if (tab.eye) view.peek(tab.eye);
+      else { view.unpeek(); view.focus(askOf(tab).uids, true); }
+      stage.canvas.style.cursor = tab.eye ? 'grab' : '';
+    };
+    clearTimeout(fadeTimer);
+    if (!tab.eye && !view.peeking) { stage.canvas.style.opacity = ''; view.focus(askOf(tab).uids); return; }
+    if (stage.reduced) { go(); return; }
+    stage.canvas.style.transition = 'opacity .18s';
+    stage.canvas.style.opacity = '0';
+    fadeTimer = setTimeout(() => { if (!asset) return; go(); stage.canvas.style.opacity = ''; }, 180);
   }
 
   /** 換到這一頁的下一題；keep 為 true 時留著打到一半的字 */
@@ -281,7 +310,7 @@ export function createFind(stage, { el }) {
     const tab = tabOf(open);
     if (tab.asks.length > 1) asked[open] = (asked[open] || 0) + 1;
     renderPanel(tab.asks.length > 1, keep);
-    view.focus(askOf(tab).uids);
+    if (!tab.eye) view.focus(askOf(tab).uids);
   }
 
   function onSubmit(ev) {
@@ -326,14 +355,24 @@ export function createFind(stage, { el }) {
   }
 
   // 直接按場景裡的東西，等於選它那一頁；按空地回到整個畫面
-  function onDown(ev) { down = { x: ev.clientX, y: ev.clientY }; }
+  function onDown(ev) {
+    down = { x: ev.clientX, y: ev.clientY, lx: ev.clientX, ly: ev.clientY };
+    if (view.peeking) { stage.canvas.setPointerCapture(ev.pointerId); stage.canvas.style.cursor = 'grabbing'; }
+  }
   function onUp(ev) {
-    if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 8) { down = null; return; }
+    const moved = !down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 8;
     down = null;
+    // 從眼睛看出去的時候，拖曳是轉頭，按一下不選東西
+    if (view.peeking) { stage.canvas.style.cursor = 'grab'; return; }
+    if (moved) return;
     const hit = view.pick(ev);
     select(hit ? `o:${hit}` : 'all');
   }
   function onHover(ev) {
+    if (view.peeking) {
+      if (down) { view.turn(ev.clientX - down.lx, ev.clientY - down.ly); down.lx = ev.clientX; down.ly = ev.clientY; }
+      return;
+    }
     stage.canvas.style.cursor = view.pick(ev) ? 'pointer' : '';
   }
 
@@ -368,6 +407,7 @@ export function createFind(stage, { el }) {
       const c = stage.canvas;
       c.addEventListener('pointerdown', onDown);
       c.addEventListener('pointerup', onUp);
+      c.addEventListener('pointercancel', onUp);
       c.addEventListener('pointermove', onHover);
     },
     leave() {
@@ -378,9 +418,13 @@ export function createFind(stage, { el }) {
       el.removeEventListener('keydown', onKey);
       el.removeEventListener('click', onClick);
       const c = stage.canvas;
+      clearTimeout(fadeTimer);
       c.style.cursor = '';
+      c.style.opacity = '';
+      c.style.transition = '';
       c.removeEventListener('pointerdown', onDown);
       c.removeEventListener('pointerup', onUp);
+      c.removeEventListener('pointercancel', onUp);
       c.removeEventListener('pointermove', onHover);
       view.leave();
       asset = null;

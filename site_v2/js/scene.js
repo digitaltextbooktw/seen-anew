@@ -604,6 +604,24 @@ export function createSceneView(stage) {
   let free = { x: 0, y: 0, w: 1, h: 1 };
   let target = null;
   let live = false;
+  let eyeNode = null; // 正從這個物件的眼睛看出去
+  let eyeYaw = 0;
+  let eyePitch = 0;
+
+  /** 透視鏡頭的畫面中心也挪到 free 的中間，正前方的東西不會被面板蓋住 */
+  function offsetEye() {
+    const fx = (free.x + free.w / 2) * stage.W;
+    const fy = (free.y + free.h / 2) * stage.H;
+    stage.eye.setViewOffset(stage.W, stage.H, stage.W / 2 - fx, stage.H / 2 - fy, stage.W, stage.H);
+  }
+  function unpeek() {
+    if (!eyeNode) return;
+    eyeNode.wrap.visible = true;
+    world.refresh(eyeNode);
+    eyeNode = null;
+    stage.eye.clearViewOffset();
+    stage.view = stage.camera;
+  }
 
   function apply() {
     stage.camera.position.copy(base).addScaledVector(right, cur.x).addScaledVector(up, cur.y);
@@ -656,6 +674,7 @@ export function createSceneView(stage) {
       apply();
     },
     leave() {
+      unpeek();
       live = false;
       world.root.visible = false;
       world.clear();
@@ -670,7 +689,30 @@ export function createSceneView(stage) {
       aim();
       if (jump || stage.reduced) { Object.assign(cur, goal); apply(); }
     },
-    setFree(rect) { free = rect; if (live) { aim(); Object.assign(cur, goal); apply(); } },
+    setFree(rect) { free = rect; if (live) { aim(); Object.assign(cur, goal); apply(); if (eyeNode) offsetEye(); } },
+    /** 從這個物件的眼睛看出去，自己不入鏡；回傳有沒有成功 */
+    peek(uid) {
+      unpeek();
+      const n = world.nodes.get(uid);
+      if (!n) return false;
+      eyeNode = n;
+      eyeYaw = eyePitch = 0;
+      n.wrap.visible = false;
+      n.shadow.visible = false;
+      world.aimEye(stage, n);
+      offsetEye();
+      stage.view = stage.eye;
+      return true;
+    },
+    unpeek,
+    get peeking() { return !!eyeNode; },
+    /** 拖曳轉頭 */
+    turn(dx, dy) {
+      if (!eyeNode) return;
+      eyeYaw += dx * 0.005;
+      eyePitch = clamp(eyePitch + dy * 0.004, -0.7, 0.7);
+      world.aimEye(stage, eyeNode, eyeYaw, eyePitch);
+    },
     update(dt) {
       if (!live) return;
       const k = 1 - Math.exp(-dt * 5.5);

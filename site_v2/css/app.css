@@ -782,6 +782,9 @@ body[data-mode="find"] #ui-find { display: block; }
 .find-tabs button { position: relative; flex: none; height: 44px; padding: 0 20px; border-radius: 22px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: color .2s, background-color .12s; }
 .find-tabs button:hover { background: rgba(0, 0, 0, .06); }
 .find-tabs button[aria-checked="true"] { color: #fff; background: none; }
+/* 從物件的眼睛看出去的那一頁：名稱前面有一個眼睛 */
+.find-tabs button.eye { display: inline-flex; align-items: center; gap: 6px; padding-left: 16px; }
+.find-tabs button.eye svg { flex: none; }
 
 .finds { margin: 20px 0 0; padding: 0; list-style: none; }
 .finds li { display: flex; align-items: center; gap: 4px; border-left: 3px solid var(--tone-2); transition: border-color .2s; }
