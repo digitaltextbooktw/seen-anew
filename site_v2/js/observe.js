@@ -340,7 +340,7 @@ export function createObserve(stage, { el, go }) {
             <span class="chip-text">${esc(n.text)}</span>
             <button type="button" class="icon-btn ghost del" aria-label="刪除" title="刪除" data-del-note="${n.id}">${ICON.close}</button>
           </li>`).join('')}</ul>` : ''}
-        ${renderSay(asset.name, `看著${asset.name}，你觀察到什麼呢？`)}
+        ${renderSay(asset.name, `看看${asset.name}，你最先注意到什麼？`)}
       </section>`;
   }
 
