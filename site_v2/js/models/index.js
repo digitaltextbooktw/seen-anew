@@ -11,6 +11,7 @@ import { convenienceStore, bubbleTea, corn, waterBottle, ballpointPen, rabbit } 
 
 import { softServe } from './icecream.js';
 import { cake, spoon, fork, chopsticks, rice, hospital, schoolbag } from './meal.js';
+import { sunflower, grass, milkCarton, taiwan } from './nature.js';
 
 export const CATEGORIES = [
   { id: 'food', name: '食物' },
@@ -33,6 +34,10 @@ const UP = Math.PI / 2;
  * hands：有手，可以拿東西、可以擺四肢
  */
 export const ASSETS = [
+  { id: 'flower', name: '花朵（向日葵）', cat: 'outdoor', size: 1.1, build: sunflower, grip: { at: [0.008, 0.4, 0] }, previewYaw: 0.25 },
+  { id: 'grass', name: '草', cat: 'outdoor', size: 0.65, build: grass },
+  { id: 'milk', name: '牛奶', cat: 'food', size: 0.6, build: milkCarton, grip: { at: [0, 0.42, 0] } },
+  { id: 'taiwan', name: '臺灣', cat: 'outdoor', size: 2.2, build: taiwan, previewYaw: 0.15 },
   { id: 'softserve', name: '霜淇淋', cat: 'food', size: 0.65, build: softServe, grip: { at: [0, 0.32, 0] } },
   { id: 'cake', name: '蛋糕', cat: 'food', size: 0.5, build: cake, grip: { at: [0, 0.05, 0] } },
   { id: 'rice', name: '白飯', cat: 'food', size: 0.45, build: rice, grip: { at: [0, 0.04, 0] } },

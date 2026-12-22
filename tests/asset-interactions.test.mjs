@@ -7,7 +7,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 } });
 const THREE = await import('../artifacts/model-review/three.mjs');
 const { ASSETS, CATEGORIES, getAsset, buildAsset } = await import('../site_v2/js/models/index.js');
-const additions = ['softserve','cake','rice','spoon','chopsticks','fork','schoolbag','bubbletea','corn','waterbottle','ballpointpen'];
+const additions = ['softserve','cake','rice','spoon','chopsticks','fork','schoolbag','bubbletea','corn','waterbottle','ballpointpen','flower','milk'];
 const close = (a,b,label) => assert.ok(a.distanceTo(b)<1e-7, label);
 
 test('catalog identifiers, categories, sizes and declared poses are valid', () => {
@@ -54,7 +54,7 @@ test('new handheld assets attach to either hand in every adult and child pose an
       }
     }
   }
-  assert.equal(cases,132);
+  assert.equal(cases, additions.length * 12);
 });
 
 test('new held assets keep grip alignment when joints are repositioned and both hands are occupied', () => {

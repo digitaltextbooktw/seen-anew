@@ -46,7 +46,7 @@ test('每一組素材的每個角度都有問句', () => {
   const samples = [{ id: 'cat', cat: 'animal' }, { id: 'kid', cat: 'people' }, { id: 'cake', cat: 'food' }, { id: 'pencil', cat: 'stationery' }, { id: 'cup', cat: 'daily' }, { id: 'chair', cat: 'furniture' }, { id: 'bus', cat: 'outdoor' }, { id: 'school', cat: 'outdoor' }, { id: 'tree', cat: 'outdoor' }];
   assert.deepEqual(new Set(samples.map(questionGroup)), new Set(Object.keys(QUESTIONS).filter((k) => k !== 'all')));
   for (const a of samples) for (const angle of ANGLES) assert.ok(questionsFor(angle.id, a).length, `${a.id} ${angle.id}`);
-  assert.equal(questionsFor('action', { id: 'cake', cat: 'food' })[0], '吃它的時候，要怎麼拿、怎麼吃？');
+  assert.equal(questionsFor('action', { id: 'cake', cat: 'food' })[0], '你平常怎麼吃它？');
 });
 
 test('輸入檢查：欄位、項目、長度都要對', () => {

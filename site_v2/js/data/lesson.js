@@ -31,19 +31,19 @@ export const HOW = {
  */
 export const OBSERVE = {
   pour: {
-    angle: 'shape', thing: '砂糖粒', q: '砂糖粒是什麼樣子？', options: ['白白的', '一粒一粒', '亮晶晶'],
+    angle: 'shape', thing: '砂糖粒', q: '仔細看，倒進去的砂糖是什麼樣子？', options: ['白白的', '一粒一粒的', '亮晶晶的'],
     author: [['一小勺', 'num'], ['雪白晶瑩', 'color'], '的砂糖粒'],
   },
   spin: {
-    angle: 'action', thing: '糖絲', q: '糖絲怎麼動？', options: ['飄來飄去', '轉圈圈', '飛出來'],
+    angle: 'action', thing: '糖絲', q: '機器一轉，糖絲怎麼動？', options: ['往外飛', '繞著圈子轉', '飄來飄去'],
     author: ['一顆顆透明細小的粒子，便被', ['抽成', 'act'], '纖纖裊裊、若有若無的糖絲'],
   },
   collect: {
-    angle: 'change', thing: '砂糖', q: '一小勺砂糖，變成了什麼樣子？', options: ['變大了', '變成一大團', '變得蓬蓬的'],
+    angle: 'change', thing: '棉花糖', q: '糖絲一圈圈繞上去，棉花糖怎麼變？', options: ['越來越大', '慢慢聚成一團', '變得蓬蓬的'],
     author: ['在細細的木棒上，', ['糾結聚集', 'act'], '成', ['另一種美好的形狀', 'change']],
   },
   bite: {
-    angle: 'texture', thing: '棉花糖', q: '棉花糖吃起來是什麼感覺？', options: ['軟綿綿', '甜甜的', '一下就化了'],
+    angle: 'texture', thing: '棉花糖', q: '咬一口棉花糖，嘴裡是什麼感覺？', options: ['軟綿綿的', '甜甜的', '一下子就化了'],
     author: [['鬆鬆', 'sense'], '的棉花、', ['甜甜', 'sense'], '的棉花，', ['入口即化', 'sense'], '的那種感覺'],
   },
 };
