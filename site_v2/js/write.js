@@ -55,6 +55,9 @@ export function createWrite(stage, { el, go }) {
     return [...new Set(out)];
   }
 
+  /** 擺完場景後說的新比喻，排在觀察紀錄前面 */
+  const finds = () => [...new Set((project.finds || []).map((f) => f.text))];
+
   function render() {
     const list = chips();
     el.innerHTML = `
@@ -67,6 +70,7 @@ export function createWrite(stage, { el, go }) {
             <button type="button" role="radio" aria-checked="${view === 'eye'}" aria-label="${esc(eyeName)}的視角" title="${esc(eyeName)}的視角" data-view="eye"><img src="${eyeImage}" alt=""></button>
           </div>` : ''}
           <div class="chips" aria-label="物件">${nameChips()}</div>
+          ${finds().length ? `<div class="chips" aria-label="發現">${finds().map((t) => `<button type="button" class="chip find" data-insert="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
           ${list.length ? `<div class="chips" aria-label="紀錄">${list.map((t) => `<button type="button" class="chip" data-insert="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
         </div>
         <div class="write-right">

@@ -51,6 +51,7 @@ img { display: block; }
   touch-action: none;
 }
 
+body[data-mode="find"] #stage,
 body[data-mode="write"] #stage,
 body[data-mode="works"] #stage { visibility: hidden; }
 
@@ -131,6 +132,7 @@ body[data-mode="works"] #stage { visibility: hidden; }
 #top > * { pointer-events: auto; }
 
 body[data-mode="scene"] #top,
+body[data-mode="find"] #top,
 body[data-mode="write"] #top,
 body[data-mode="works"] #top { background: var(--ground); }
 
@@ -192,6 +194,7 @@ body[data-mode="works"] #top { background: var(--ground); }
   pointer-events: none;
 }
 body[data-mode="scene"] #steps,
+body[data-mode="find"] #steps,
 body[data-mode="write"] #steps { background: var(--ground); }
 
 #steps a {
@@ -667,8 +670,9 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
 
 /* ---------- 寫作 ---------- */
 
-#ui-write, #ui-works { display: none; }
+#ui-find, #ui-write, #ui-works { display: none; }
 
+body[data-mode="find"] #ui-find,
 body[data-mode="write"] #ui-write,
 body[data-mode="works"] #ui-works {
   display: block;
@@ -746,6 +750,72 @@ body[data-mode="works"] #ui-works {
 .count { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
 .write-foot .full { margin-left: auto; font-weight: 700; }
 .write-foot .full + .btn { margin: 0 8px; }
+
+/* ---------- 發現 ---------- */
+
+.frame { position: relative; background: var(--tone); }
+.frame > img { display: block; width: 100%; height: auto; }
+/* 畫面上的看點：圓環是可以按的地方，說過的那一處中間填滿 */
+.dot {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.dot::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 0 0 2px var(--ink), 0 2px 8px rgba(0, 0, 0, .18);
+  transition: transform .12s, background-color .12s;
+}
+.dot::after { content: ""; position: absolute; inset: 17px; border-radius: 50%; background: var(--ink); transform: scale(0); transition: transform .12s; }
+.dot.has::after { transform: scale(1); }
+.dot:hover::before { transform: scale(1.18); }
+.dot.on::before { background: var(--ink); transform: scale(1.18); }
+.dot.on::after { background: #fff; }
+
+.spots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.spot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  width: 104px;
+  height: 60px;
+  padding: 0;
+  background: var(--tone);
+  overflow: hidden;
+  opacity: .6;
+  cursor: pointer;
+  transition: opacity .12s;
+}
+.spot:hover { opacity: 1; }
+.spot[aria-checked="true"] { opacity: 1; outline: 2px solid var(--ink); outline-offset: 2px; overflow: visible; }
+.spot.has::after { content: ""; position: absolute; top: 6px; right: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+.spot-shot { width: 100%; height: 100%; object-fit: cover; }
+.spot-thumb { height: calc(56px * var(--k)); width: auto; }
+.spot-thumb.grow { height: 60px; transform: scale(1.25); transform-origin: 50% 100%; }
+.spot-thumb.shrink { height: 26px; }
+.spot-thumb.tilt { transform: rotate(72deg); transform-origin: 50% 60%; }
+.spot[aria-checked="true"] .spot-thumb.grow { transform: none; }
+
+.find .ask-q { margin: 20px 0 16px; font-size: 24px; font-weight: 700; line-height: 1.5; }
+.finds { margin: 20px 0 0; padding: 0; list-style: none; }
+.finds li { display: flex; align-items: center; gap: 4px; border-left: 3px solid var(--tone-2); }
+.finds li.here { border-left-color: var(--ink); }
+.finds li + li { margin-top: 6px; }
+.find-text { flex: 1; min-width: 0; min-height: 44px; padding: 6px 14px; text-align: left; line-height: 1.6; cursor: pointer; transition: background-color .12s; }
+.find-text:hover { background: var(--tone); }
+.find-next { float: right; margin-top: 24px; }
+/* 寫作頁：擺完後說的新比喻用灰底，跟白底的觀察紀錄分開 */
+.chip.find { background: var(--tone); }
+.chip.find:hover { background: var(--tone-2); }
 
 /* ---------- 作品 ---------- */
 
@@ -991,6 +1061,7 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
   #ui-observe[data-view="talk"] .poses { left: 50%; top: calc(var(--top) + 4px); transform: translateX(-50%); flex-direction: row; }
   .poses { left: 50%; bottom: auto; top: calc(50vh - 70px); }
 
+  body[data-mode="find"] #ui-find,
   body[data-mode="write"] #ui-write { padding-left: var(--pad); padding-right: var(--pad); }
   .write { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

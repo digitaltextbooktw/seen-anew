@@ -111,6 +111,7 @@ export const STEPS = [
   { id: 'observe', name: '觀察' },
   { id: 'link', name: '聯想' },
   { id: 'scene', name: '想像' },
+  { id: 'find', name: '發現' },
   { id: 'write', name: '寫作' },
 ];
 

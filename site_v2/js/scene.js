@@ -544,7 +544,7 @@ export function newScene(assetId, pose) {
 }
 
 /** 把場景資料畫成一張圖（JPEG dataURL） */
-export function captureScene(stage, data, maxW = 1280, { eye } = {}) {
+export function captureScene(stage, data, maxW = 1280, { eye, marks } = {}) {
   const world = createWorld();
   const was = stage.active;
   stage.scene.add(world.root);
@@ -555,6 +555,15 @@ export function captureScene(stage, data, maxW = 1280, { eye } = {}) {
   stage.pitched();
   world.load(stage, data);
   world.settle(); // 範例只寫了 x、z，疊在別的東西上的高度在這裡算
+  if (marks) {
+    // 每個物件在圖上的位置（0–1），給「發現」把看點標在畫面上
+    const box = new THREE.Box3();
+    stage.camera.updateMatrixWorld();
+    world.nodes.forEach((n, id) => {
+      box.setFromObject(n.wrap).getCenter(_tv).project(stage.camera);
+      marks[id] = [(_tv.x + 1) / 2, (1 - _tv.y) / 2];
+    });
+  }
   const from = eye ? world.nodes.get(eye) : null;
   if (from) {
     // 從這個物件的位置看出去，自己不入鏡

@@ -2,6 +2,7 @@ import { createStage } from './stage.js';
 import { createLibrary } from './library.js';
 import { createObserve } from './observe.js';
 import { createSceneEditor } from './scene.js';
+import { createFind } from './find.js';
 import { createWrite } from './write.js';
 import { createWorks } from './works.js';
 import { createLesson } from './lesson.js';
@@ -38,10 +39,11 @@ const library = createLibrary(stage, {
 });
 const observe = createObserve(stage, { el: $('#ui-observe'), go });
 const editor = createSceneEditor(stage, { el: $('#ui-scene'), onChange: syncUndo });
+const find = createFind(stage, { el: $('#ui-find') });
 const write = createWrite(stage, { el: $('#ui-write'), go });
 const works = createWorks(stage, { el: $('#ui-works'), go });
 const lesson = createLesson(stage, { el: $('#ui-lesson') });
-const controllers = { library, observe, scene: editor, write, works, lesson };
+const controllers = { library, observe, scene: editor, find, write, works, lesson };
 
 let current = null;
 
@@ -142,6 +144,7 @@ function route() {
   if (mode === 'library') library.enter();
   else if (mode === 'observe') { observe.enter(asset, step, pickYaw, angle); pickYaw = undefined; }
   else if (mode === 'scene') editor.enter(asset);
+  else if (mode === 'find') find.enter(asset);
   else if (mode === 'write') write.enter(asset);
   else if (mode === 'lesson') lesson.enter(step);
   else works.enter(workId);
