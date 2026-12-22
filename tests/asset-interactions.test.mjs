@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 registerHooks({ resolve(specifier, context, nextResolve) {
-  if (specifier === 'three') return { url: new URL('../artifacts/model-review/three.mjs', import.meta.url).href, shortCircuit: true };
+  if (specifier === 'three') return { url: new URL('./vendor/three.mjs', import.meta.url).href, shortCircuit: true };
   return nextResolve(specifier, context);
 } });
-const THREE = await import('../artifacts/model-review/three.mjs');
+const THREE = await import('./vendor/three.mjs');
 const { ASSETS, CATEGORIES, getAsset, buildAsset } = await import('../site_v2/js/models/index.js');
 const additions = ['softserve','cake','rice','spoon','chopsticks','fork','schoolbag','bubbletea','corn','waterbottle','ballpointpen','flower','milk'];
 const close = (a,b,label) => assert.ok(a.distanceTo(b)<1e-7, label);
