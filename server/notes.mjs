@@ -4,7 +4,7 @@
  */
 import { ANGLES } from '../site_v2/js/data/prompts.js';
 
-export const NOTES_PROMPT_VERSION = 'notes-v2';
+export const NOTES_PROMPT_VERSION = 'notes-v3';
 
 const ANGLE_IDS = ANGLES.map((a) => a.id);
 const SOURCE_IDS = ['seen', 'recalled'];
@@ -12,7 +12,7 @@ const SOURCE_IDS = ['seen', 'recalled'];
 const SCOPE = {
   shape: '形狀、顏色、大小、各部分的樣子、從不同方向看的樣子',
   action: '它怎麼動、正在做什麼、平常做什麼；被拿來用、被吃的時候的樣子；它裡面或旁邊的人事物在做什麼',
-  texture: '用什麼做的、表面看起來和摸起來的感覺、軟硬輕重冷熱、聞起來和吃起來的味道',
+  texture: '摸起來、聞起來、吃起來、聽起來的感覺：軟硬輕重冷熱、味道、聲音；表面看起來的質感、用什麼做的',
   change: '放久了、用久了、長大、加熱或冰過、季節或早晚不同時的改變',
   feeling: '看著它的心情、喜不喜歡、它讓人想起的事情和回憶',
 };

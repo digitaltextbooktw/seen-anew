@@ -6,9 +6,9 @@
 export const ANGLES = [
   { id: 'shape', name: '外形' },
   { id: 'action', name: '動作' },
-  { id: 'texture', name: '材質' },
+  { id: 'texture', name: '感覺' },
   { id: 'change', name: '變化' },
-  { id: 'feeling', name: '感受' },
+  { id: 'feeling', name: '心情' },
 ];
 
 export const SOURCES = { seen: '看到', recalled: '記得' };
@@ -16,7 +16,7 @@ export const SOURCES = { seen: '看到', recalled: '記得' };
 const BUILDINGS = ['conveniencestore', 'school', 'factory', 'hospital'];
 const VEHICLES = ['bicycle', 'bus', 'car', 'motorcycle'];
 
-/** 問句依「怎麼問才通」分組：同一組的素材，動作、材質、變化的問法一樣 */
+/** 問句依「怎麼問才通」分組：同一組的素材，動作、感覺、變化的問法一樣 */
 export function questionGroup(asset) {
   if (asset.id === 'tree') return 'plant';
   if (BUILDINGS.includes(asset.id)) return 'building';
@@ -33,7 +33,7 @@ export function questionGroup(asset) {
 export const QUESTIONS = {
   all: {
     shape: ['它是什麼形狀？各部分長什麼樣子？', '它有哪些顏色？', '轉到另一面看，有哪裡不一樣？'],
-    feeling: ['現在看著它，你有什麼感覺？', '它讓你想起什麼事情？'],
+    feeling: ['現在看著它，你的心情怎麼樣？', '它讓你想起什麼事情？'],
   },
   living: {
     action: ['它現在在做什麼？', '它平常都在做什麼？', '它開心或害怕的時候，會怎麼動？'],
@@ -44,7 +44,7 @@ export const QUESTIONS = {
     action: ['吃它的時候，要怎麼拿、怎麼吃？', '咬下去或切開的時候，它會怎麼樣？'],
     texture: ['它的表面看起來怎麼樣？', '摸起來、咬起來是什麼感覺？', '聞起來、吃起來是什麼味道？'],
     change: ['放久了，它會變成什麼樣子？', '加熱或冰過之後，會怎麼樣？', '吃到一半的時候，它變成什麼樣子？'],
-    feeling: ['吃到它的時候，你有什麼感覺？'],
+    feeling: ['吃到它的時候，你的心情怎麼樣？'],
   },
   item: {
     action: ['用它的時候，哪些部分會動？', '你都怎麼用它？'],
@@ -60,7 +60,7 @@ export const QUESTIONS = {
     action: ['它裡面和旁邊，有誰在做什麼？', '一天裡，什麼時候最熱鬧？'],
     texture: ['牆壁、門窗是用什麼做的？', '摸起來是什麼感覺？'],
     change: ['早上和晚上，它有什麼不一樣？', '很多年以後，它會變成什麼樣子？'],
-    feeling: ['走進去的時候，你有什麼感覺？'],
+    feeling: ['走進去的時候，你的心情怎麼樣？'],
   },
   plant: {
     action: ['風吹過來的時候，它怎麼動？', '有哪些動物會在它身上活動？'],
