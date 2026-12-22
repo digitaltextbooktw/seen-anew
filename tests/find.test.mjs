@@ -36,7 +36,7 @@ test('輸入檢查：欄位、物件數、長度、id 都要對', () => {
   // 出題方向：每個物件和整個畫面都要有，而且是認得的方向；名牌和聯想可以是空的
   assert.equal(validateFindInput({ ...INPUT, ask: [] }), null);
   assert.equal(validateFindInput({ ...INPUT, ask: ['praise'] }), null);
-  assert.equal(validateFindInput({ ...INPUT, objects: [{ ...INPUT.objects[0], ask: ['detail', 'sense', 'extend', 'view', 'change'] }] }), null);
+  assert.equal(validateFindInput({ ...INPUT, objects: [{ ...INPUT.objects[0], ask: ['detail', 'sense', 'extend', 'view', 'change', 'detail'] }] }), null);
   assert.equal(validateFindInput({ ...INPUT, objects: [{ ...INPUT.objects[0], likes: ['字'.repeat(13)] }] }), null);
   assert.ok(validateFindInput({ ...INPUT, objects: [INPUT.objects[1]] }));
   assert.deepEqual(validateFindInput({ ...INPUT, said: ['城\u200b堡', ' '] }).said, ['城 堡']);

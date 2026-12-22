@@ -9,7 +9,7 @@ import { ICON } from './icons.js';
 /**
  * 發現：擺完場景後再看一次。場景是活的，選「整個畫面」或其中一個物件，鏡頭滑過去對準它；
  * 面板一次問一句：整體畫面、大小比較、物件關係、延伸名牌的比喻、感官、視角，輪流換方向。
- * 每一頁的第一題是 spots.js 預先寫好的，進來就看得到；AI 在背景照場景、先前的觀察和學生剛說的話出後面的題。
+ * 每一頁的第一題是 spots.js 預先寫好的，進來就看得到；AI 在背景照場景和先前的觀察，一次出好後面的題。
  * 語音說的話由 AI 修正聽錯的字。
  * 說出來的句子存在 project.finds，寫作頁排在最前面。
  */
@@ -26,9 +26,6 @@ export function createFind(stage, { el }) {
   let ctx = null;      // 這次進來認出的物件和看點，出題時用
   let assetName = '';  // 離開後才收到的語音也要知道在講哪個素材
   let asking = false;  // 背景正在請 AI 出題
-  let again = false;   // 出題途中學生又回答了，結束後再出一輪
-  let rounds = 0;      // 這次進來已經請 AI 出了幾輪
-  const MAX_ROUNDS = 6;
   const fixing = new Set(); // 正在修字的那幾句
 
   const tabOf = (key) => tabs.find((t) => t.key === key);
@@ -81,10 +78,13 @@ export function createFind(stage, { el }) {
           (as || likes.length) && 'extend',
         ].filter(Boolean);
         ['detail', 'sense', 'change'].forEach((d) => { if (ask.length < 3 && !ask.includes(d)) ask.push(d); });
+        // 一次多出幾題備著：物件少就每個多問幾題，同一個方向再問一題不同的
+        const want = list.length <= 3 ? 5 : list.length <= 4 ? 4 : 3;
+        for (let k = 0; ask.length < want; k++) ask.push(ask[k]);
         return {
           id: `o${i}`, name: cut(getAsset(o.assetId).name, 20), as, likes, notes,
           facts: factsOf((s) => s.parts.length === 1 && s.parts[0].uid === o.uid).slice(0, 3),
-          ask: ask.slice(0, 4),
+          ask: ask.slice(0, want),
         };
       }),
       facts: factsOf((s) => s.parts.length > 1).slice(0, 6),
@@ -98,6 +98,7 @@ export function createFind(stage, { el }) {
       'sense',
       input.objects.some((o) => o.as || o.likes.length) && 'extend',
     ].filter(Boolean);
+    for (let k = 0; input.ask.length < 6; k++) input.ask.push(input.ask[k]);
     const big = () => new TextEncoder().encode(JSON.stringify(input)).length > 3800;
     while (big() && input.said.length) input.said.shift();
     while (big() && input.objects.some((o) => o.notes.length)) input.objects.forEach((o) => o.notes.pop());
@@ -129,21 +130,19 @@ export function createFind(stage, { el }) {
   }
 
   /**
-   * 在背景請 AI 出題，學生不用等：進頁面先出一輪，之後每答一題再出一輪（帶著他剛說的話）。
-   * 一次只跑一個請求；跑的時候又有新回答，結束後再補一輪。
+   * 在背景請 AI 出題，學生不用等：進頁面時一次多出幾題備著，之後不再呼叫。
+   * 場景、名牌或觀察有變，下次進來才重新出。
    */
   async function askAI() {
     if (!ctx) return;
-    if (asking) { again = true; return; }
+    if (asking) return;
     const { input, keys } = aiInput(ctx);
-    // 場景、名牌、觀察、說過的話都沒變就用上次出的題，不重複花額度
-    const sig = hash(JSON.stringify(input));
+    // 場景、名牌、觀察都沒變就用上次出的題，不重複花額度；學生在這一步說的話不算在內
+    const sig = hash(JSON.stringify({ ...input, said: [] }));
     const saved = project.findAsks;
     if (saved && saved.sig === sig) { useAI(saved, keys); return; }
-    if (rounds >= MAX_ROUNDS) return;
     const forAsset = asset;
     asking = true;
-    rounds++;
     try {
       await refreshSession();
       if (apiState.enabled && apiState.signedIn && asset === forAsset) {
@@ -156,7 +155,6 @@ export function createFind(stage, { el }) {
       }
     } catch { /* 出題失敗就繼續用預先寫好的題 */ }
     asking = false;
-    if (again && asset === forAsset) { again = false; void askAI(); }
   }
 
   /** 語音說的話交給 AI 修正聽錯的字；修好前這一句先淡淡地閃 */
@@ -172,7 +170,7 @@ export function createFind(stage, { el }) {
       if (text && forProject.finds.includes(find)) { find.text = text; store.save(); }
     } catch { /* 修不了就留原本的字 */ }
     fixing.delete(find.id);
-    if (asset && project === forProject) { renderPanel(false, true); void askAI(); }
+    if (asset && project === forProject) renderPanel(false, true);
   }
 
   function add(text, spot = open, via = 'typed') {
@@ -182,7 +180,6 @@ export function createFind(stage, { el }) {
     project.finds.push(find);
     store.save();
     if (via === 'voice') void fixSpoken(find, (tabOf(spot)?.uids && tabOf(spot).name) || assetName);
-    else void askAI();
   }
 
   const rec = createRecognizer({
@@ -355,8 +352,6 @@ export function createFind(stage, { el }) {
       spoken = '';
       ctx = null;
       asking = false;
-      again = false;
-      rounds = 0;
       fixing.clear();
       el.innerHTML = '<div class="find-tabs" role="radiogroup" aria-label="發現"></div><section class="panel find-panel"></section>';
       // 先把場景擺好，疊放的高度才會寫回場景資料，再認看點
