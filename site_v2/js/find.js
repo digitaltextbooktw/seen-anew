@@ -2,14 +2,15 @@ import { getAsset } from './models/index.js';
 import { store, uid, esc } from './store.js';
 import { createSceneView, newScene, canPeek } from './scene.js';
 import { findSpots, interleave } from './spots.js';
-import { apiState, refreshSession, findQuestions } from './api.js';
+import { apiState, refreshSession, findQuestions, tidyNotes } from './api.js';
 import { createRecognizer, speechSupported } from './speech.js';
 import { ICON } from './icons.js';
 
 /**
  * 發現：擺完場景後再看一次。場景是活的，選「整個畫面」或其中一個物件，鏡頭滑過去對準它；
  * 面板一次問一句：整體畫面、大小比較、物件關係、延伸名牌的比喻、感官、視角，輪流換方向。
- * AI 開著時由 AI 照場景和先前的觀察出題，否則用 spots.js 的固定題。
+ * 每一頁的第一題是 spots.js 預先寫好的，進來就看得到；AI 在背景照場景、先前的觀察和學生剛說的話出後面的題。
+ * 語音說的話由 AI 修正聽錯的字。
  * 說出來的句子存在 project.finds，寫作頁排在最前面。
  */
 export function createFind(stage, { el }) {
@@ -22,8 +23,13 @@ export function createFind(stage, { el }) {
   let spoken = '';
   let heardAt = 'all'; // 開始收音時選的那一頁
   let down = null;
-  let waiting = false; // 正在等 AI 出題，問句先不顯示
-  const seen = new Set(); // 問句已經出現在學生眼前的那幾頁
+  let ctx = null;      // 這次進來認出的物件和看點，出題時用
+  let assetName = '';  // 離開後才收到的語音也要知道在講哪個素材
+  let asking = false;  // 背景正在請 AI 出題
+  let again = false;   // 出題途中學生又回答了，結束後再出一輪
+  let rounds = 0;      // 這次進來已經請 AI 出了幾輪
+  const MAX_ROUNDS = 6;
+  const fixing = new Set(); // 正在修字的那幾句
 
   const tabOf = (key) => tabs.find((t) => t.key === key);
   // 場景改過以後對不上的句子，歸回整個畫面
@@ -100,44 +106,44 @@ export function createFind(stage, { el }) {
 
   const hash = (text) => { let h = 5381; for (const c of text) h = ((h * 33) ^ c.codePointAt(0)) >>> 0; return h.toString(36); };
 
-  /** AI 的題排到固定題前面。已經出現在學生眼前的那一題不換，AI 的題排在它後面 */
+  /**
+   * AI 的題接在後面：每一頁的第一題是預先寫好的，已經出現過的題也留在原位，
+   * AI 的題排在眼前這一題之後，「換一題」時才出現。
+   */
   function useAI(found, keys) {
     const apply = (tab, qs, uids) => {
       if (!tab || !qs.length) return;
-      const fresh = qs.map((q) => ({ q, uids }));
-      const rest = tab.asks.filter((a) => !qs.includes(a.q));
-      if (seen.has(tab.key)) {
-        const now = askOf(tab);
-        tab.asks = [now, ...fresh, ...rest.filter((a) => a !== now)];
-      } else {
-        tab.asks = [...fresh, ...rest];
-      }
-      asked[tab.key] = 0;
+      const at = (asked[tab.key] || 0) % tab.asks.length;
+      const head = tab.asks.slice(0, at + 1);
+      const fresh = qs.filter((q) => !head.some((a) => a.q === q)).map((q) => ({ q, uids }));
+      const rest = tab.asks.slice(at + 1).filter((a) => !qs.includes(a.q));
+      tab.asks = [...head, ...fresh, ...rest];
+      asked[tab.key] = at;
     };
     apply(tabOf('all'), found.all, null);
     found.objects.forEach((o) => {
       const tab = tabOf(keys[Number(o.id.slice(1))]);
       apply(tab, o.questions, tab ? tab.uids : null);
     });
+    refreshNext();
   }
 
-  /** 等 AI 出題的時候問句先空著；題目到了、或確定等不到，才把問句放上去 */
-  async function askAI(ctx) {
+  /**
+   * 在背景請 AI 出題，學生不用等：進頁面先出一輪，之後每答一題再出一輪（帶著他剛說的話）。
+   * 一次只跑一個請求；跑的時候又有新回答，結束後再補一輪。
+   */
+  async function askAI() {
+    if (!ctx) return;
+    if (asking) { again = true; return; }
     const { input, keys } = aiInput(ctx);
-    // 場景、名牌、觀察都沒變就用上次出的題，不重複花額度
-    const sig = hash(JSON.stringify({ ...input, said: [] }));
+    // 場景、名牌、觀察、說過的話都沒變就用上次出的題，不重複花額度
+    const sig = hash(JSON.stringify(input));
     const saved = project.findAsks;
     if (saved && saved.sig === sig) { useAI(saved, keys); return; }
+    if (rounds >= MAX_ROUNDS) return;
     const forAsset = asset;
-    waiting = true;
-    const show = () => {
-      if (asset !== forAsset || !waiting) return;
-      waiting = false;
-      renderPanel(true, true);
-      view.focus(askOf(tabOf(open)).uids);
-    };
-    // 等太久就先用固定題；之後 AI 的題到了只排在後面
-    const giveUp = setTimeout(show, 9000);
+    asking = true;
+    rounds++;
     try {
       await refreshSession();
       if (apiState.enabled && apiState.signedIn && asset === forAsset) {
@@ -146,19 +152,37 @@ export function createFind(stage, { el }) {
           project.findAsks = { sig, all: found.all, objects: found.objects };
           store.save();
           useAI(found, keys);
-          if (!waiting) refreshNext();
         }
       }
-    } catch { /* 出題失敗就用固定題 */ }
-    clearTimeout(giveUp);
-    show();
+    } catch { /* 出題失敗就繼續用預先寫好的題 */ }
+    asking = false;
+    if (again && asset === forAsset) { again = false; void askAI(); }
   }
 
-  function add(text, spot = open) {
+  /** 語音說的話交給 AI 修正聽錯的字；修好前這一句先淡淡地閃 */
+  async function fixSpoken(find, name) {
+    await refreshSession();
+    if (!apiState.enabled || !apiState.signedIn) return;
+    const forProject = project;
+    fixing.add(find.id);
+    if (asset) renderPanel(false, true);
+    try {
+      const sentences = await tidyNotes({ asset: name, angle: '', text: find.text.slice(0, 400), fix: true });
+      const text = sentences.map((x) => x.text).join('，');
+      if (text && forProject.finds.includes(find)) { find.text = text; store.save(); }
+    } catch { /* 修不了就留原本的字 */ }
+    fixing.delete(find.id);
+    if (asset && project === forProject) { renderPanel(false, true); void askAI(); }
+  }
+
+  function add(text, spot = open, via = 'typed') {
     const t = text.trim();
     if (!t) return;
-    project.finds.push({ id: uid(), spot, text: t });
+    const find = { id: uid(), spot, text: t };
+    project.finds.push(find);
     store.save();
+    if (via === 'voice') void fixSpoken(find, (tabOf(spot)?.uids && tabOf(spot).name) || assetName);
+    else void askAI();
   }
 
   const rec = createRecognizer({
@@ -168,8 +192,12 @@ export function createFind(stage, { el }) {
     },
     onFinal(text) { spoken += text; },
     onState(on) {
-      if (!on) { add(spoken, heardAt); spoken = ''; }
-      if (asset) renderPanel();
+      const said = !on && spoken.trim() && heardAt === open;
+      if (!on) { add(spoken, heardAt, 'voice'); spoken = ''; }
+      if (!asset) return;
+      // 說完一句就換下一題
+      if (said) next();
+      else renderPanel();
     },
   });
 
@@ -210,22 +238,21 @@ export function createFind(stage, { el }) {
     const tab = tabOf(open);
     const ask = askOf(tab);
     const typed = el.querySelector('.say textarea')?.value || '';
-    if (!waiting) seen.add(open);
     const mic = speechSupported ? `
         <button type="button" class="mic${rec.on ? ' on' : ''}" data-mic aria-pressed="${rec.on}" aria-label="${rec.on ? '停止' : '說'}" title="${rec.on ? '停止' : '說'}">${rec.on ? ICON.stop : ICON.mic}</button>` : '';
     el.querySelector('.find-panel').innerHTML = `
       <div class="find-body${fresh ? ' fresh' : ''}">
-        <div class="prompt"${waiting ? ' aria-busy="true"' : ''}>
-          ${waiting ? '<p class="ask-q ask-wait" aria-label="出題中"><i></i><i></i></p>' : `<p class="ask-q">${esc(ask.q)}</p>`}
-          <button type="button" class="icon-btn" aria-label="換一題" title="換一題" data-ask-next${!waiting && tab.asks.length > 1 ? '' : ' hidden'}>${ICON.shuffle}</button>
+        <div class="prompt">
+          <p class="ask-q">${esc(ask.q)}</p>
+          <button type="button" class="icon-btn" aria-label="換一題" title="換一題" data-ask-next${tab.asks.length > 1 ? '' : ' hidden'}>${ICON.shuffle}</button>
         </div>
       </div>
       <form class="say${rec.on ? ' live' : ''}" data-form="find">${mic}
-        <textarea name="text" rows="1" aria-label="${esc(waiting ? '' : ask.q)}"${rec.on ? ' readonly' : ''}></textarea>
+        <textarea name="text" rows="1" aria-label="${esc(ask.q)}"${rec.on ? ' readonly' : ''}></textarea>
         <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
       </form>
       ${project.finds.length ? `<ul class="finds">${project.finds.map((f) => `
-        <li${keyOf(f) === open ? ' class="here"' : ''}><button type="button" class="find-text" data-tab="${esc(keyOf(f))}">${esc(f.text)}</button><button type="button" class="icon-btn ghost" data-del="${f.id}" aria-label="刪除" title="刪除">${ICON.close}</button></li>`).join('')}</ul>` : ''}
+        <li class="${keyOf(f) === open ? 'here' : ''}${fixing.has(f.id) ? ' tidying' : ''}"><button type="button" class="find-text" data-tab="${esc(keyOf(f))}">${esc(f.text)}</button><button type="button" class="icon-btn ghost" data-del="${f.id}" aria-label="刪除" title="刪除">${ICON.close}</button></li>`).join('')}</ul>` : ''}
       <a class="btn solid find-next" href="#/a/${asset.id}/write">寫作</a>`;
     // 重畫面板不清掉打到一半的字（送出、換頁時由呼叫的地方自己清）
     if (keep && !rec.on) el.querySelector('.say textarea').value = typed;
@@ -253,11 +280,21 @@ export function createFind(stage, { el }) {
     view.focus(askOf(tabOf(open)).uids);
   }
 
+  /** 換到這一頁的下一題；keep 為 true 時留著打到一半的字 */
+  function next(keep) {
+    const tab = tabOf(open);
+    if (tab.asks.length > 1) asked[open] = (asked[open] || 0) + 1;
+    renderPanel(tab.asks.length > 1, keep);
+    view.focus(askOf(tab).uids);
+  }
+
   function onSubmit(ev) {
     ev.preventDefault();
     if (rec.on) { rec.stop(); return; }
+    const before = project.finds.length;
     sendTyped();
-    renderPanel();
+    if (project.finds.length > before) next();
+    else renderPanel();
     el.querySelector('.say textarea').focus({ preventScroll: true });
   }
 
@@ -282,9 +319,7 @@ export function createFind(stage, { el }) {
     }
     if (d.tab) { select(d.tab); return; }
     if ('askNext' in d) {
-      asked[open] = (asked[open] || 0) + 1;
-      renderPanel(true, true);
-      view.focus(askOf(tabOf(open)).uids);
+      next(true);
       return;
     }
     if (d.del) {
@@ -312,23 +347,27 @@ export function createFind(stage, { el }) {
     resize() { layout(); moveThumb(); },
     enter(a) {
       asset = a;
+      assetName = a.name;
       project = store.project(a.id);
       if (!project.scene) project.scene = newScene(a.id, project.pose);
       if (!project.finds) project.finds = [];
       open = 'all';
       asked = {};
       spoken = '';
-      waiting = false;
-      seen.clear();
+      ctx = null;
+      asking = false;
+      again = false;
+      rounds = 0;
+      fixing.clear();
       el.innerHTML = '<div class="find-tabs" role="radiogroup" aria-label="發現"></div><section class="panel find-panel"></section>';
       // 先把場景擺好，疊放的高度才會寫回場景資料，再認看點
       view.enter(project.scene);
-      const ctx = buildTabs();
-      void askAI(ctx); // 有上次的題就直接用；要等 AI 的話 waiting 在這裡變成 true
+      ctx = buildTabs();
       renderPanel();
       layout();
       renderTabs();
       view.focus(null, true);
+      void askAI(); // 背景出題，畫面不等
       el.addEventListener('submit', onSubmit);
       el.addEventListener('keydown', onKey);
       el.addEventListener('click', onClick);
@@ -338,6 +377,7 @@ export function createFind(stage, { el }) {
       c.addEventListener('pointermove', onHover);
     },
     leave() {
+      ctx = null; // 離開時送出的最後一句不再觸發出題
       if (rec.on) rec.stop();
       else sendTyped();
       el.removeEventListener('submit', onSubmit);

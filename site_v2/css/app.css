@@ -760,10 +760,7 @@ body[data-mode="find"] #ui-find { display: block; }
 @keyframes find-in { from { opacity: 0; transform: translateY(10px); } }
 .find-panel .prompt { margin-bottom: 20px; }
 .find-panel .ask-q { font-size: 24px; line-height: 1.5; }
-/* 等 AI 出題：問句的位置先放兩條會呼吸的灰條，題目到了才換成字 */
-.ask-wait { display: flex; flex-direction: column; gap: 12px; padding: 8px 0; }
-.ask-wait i { height: 20px; border-radius: 10px; background: var(--tone-2); animation: tidying 1.4s ease-in-out infinite; }
-.ask-wait i:last-child { width: 55%; animation-delay: .2s; }
+.finds li.tidying .find-text { color: var(--muted); animation: tidying 1.4s ease-in-out infinite; }
 
 /* 場景下方的選單：整個畫面｜各個物件。黑色底塊滑到選中的那一格 */
 .find-tabs {
