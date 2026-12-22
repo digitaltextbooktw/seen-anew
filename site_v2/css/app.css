@@ -753,8 +753,8 @@ body[data-mode="works"] #ui-works {
 
 /* ---------- 發現 ---------- */
 
-.frame { position: relative; background: var(--tone); }
-.frame > img { display: block; width: 100%; height: auto; }
+.find-frame { position: relative; background: var(--tone); }
+.find-frame > img { display: block; width: 100%; height: auto; }
 /* 畫面上的看點：圓環是可以按的地方，說過的那一處中間填滿 */
 .dot {
   position: absolute;

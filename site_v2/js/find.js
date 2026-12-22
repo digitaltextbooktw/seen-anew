@@ -84,7 +84,7 @@ export function createFind(stage, { el }) {
     el.innerHTML = `
       <div class="write find">
         <div class="write-left">
-          <div class="frame">
+          <div class="find-frame">
             <img src="${shown()}" alt="${esc(asset.name)}">
             ${main ? spots.filter((s) => s.at).map((s) => `
             <button type="button" class="dot${s.key === open ? ' on' : ''}${findsOf(s.key).length ? ' has' : ''}" style="left:${(s.at[0] * 100).toFixed(1)}%;top:${(s.at[1] * 100).toFixed(1)}%" data-spot="${esc(s.key)}" aria-pressed="${s.key === open}" aria-label="${esc(title(s))}" title="${esc(title(s))}"></button>`).join('') : ''}
