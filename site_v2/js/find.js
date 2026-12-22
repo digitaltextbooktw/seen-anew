@@ -252,8 +252,7 @@ export function createFind(stage, { el }) {
         <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
       </form>
       ${project.finds.length ? `<ul class="finds">${project.finds.map((f) => `
-        <li class="${keyOf(f) === open ? 'here' : ''}${fixing.has(f.id) ? ' tidying' : ''}"><button type="button" class="find-text" data-tab="${esc(keyOf(f))}">${esc(f.text)}</button><button type="button" class="icon-btn ghost" data-del="${f.id}" aria-label="刪除" title="刪除">${ICON.close}</button></li>`).join('')}</ul>` : ''}
-      <a class="btn solid find-next" href="#/a/${asset.id}/write">寫作</a>`;
+        <li class="${keyOf(f) === open ? 'here' : ''}${fixing.has(f.id) ? ' tidying' : ''}"><button type="button" class="find-text" data-tab="${esc(keyOf(f))}">${esc(f.text)}</button><button type="button" class="icon-btn ghost" data-del="${f.id}" aria-label="刪除" title="刪除">${ICON.close}</button></li>`).join('')}</ul>` : ''}`;
     // 重畫面板不清掉打到一半的字（送出、換頁時由呼叫的地方自己清）
     if (keep && !rec.on) el.querySelector('.say textarea').value = typed;
   }
