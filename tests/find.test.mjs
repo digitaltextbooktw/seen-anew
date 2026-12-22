@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { createApp } from '../server/app.mjs';
 import { readConfig } from '../server/config.mjs';
 import { validateFindInput, validateQuestions } from '../server/find.mjs';
+import { validateFixInput, validateFixed } from '../server/notes.mjs';
 
 const INPUT = {
   objects: [
@@ -57,7 +58,8 @@ test('AI 結果檢查：問號結尾、去重、物件要對得上，不合格�
 async function fixture(t, provider, more = {}) {
   let calls = 0;
   const config = { ...readConfig({}), enabled: true, localTest: true, apiKey: 'server-secret-test-only', model: 'gpt-5.4-mini-2026-03-17', codeHash: createHash('sha256').update('x').digest('hex'), dbPath: ':memory:', notesCost: 300000, ...more };
-  const app = await createApp(config, { findProvider: async (...a) => { calls++; return provider(...a); } });
+  const counted = async (...a) => { calls++; return provider(...a); };
+  const app = await createApp(config, { findProvider: counted, fixProvider: counted });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${app.server.address().port}`;
   config.origin = origin; config.host = new URL(origin).host;
@@ -65,8 +67,8 @@ async function fixture(t, provider, more = {}) {
   const base = { Origin: origin, 'Content-Type': 'application/json', 'X-Requested-With': 'xiangshenme', 'Sec-Fetch-Site': 'same-origin' };
   const s = await fetch(`${origin}/api/session`, { headers: base });
   const auth = { Cookie: s.headers.get('set-cookie').split(';')[0], 'X-CSRF-Token': (await s.json()).csrf };
-  const post = async (body, headers = auth) => {
-    const r = await fetch(`${origin}/api/find`, { method: 'POST', headers: { ...base, ...headers }, body: JSON.stringify(body) });
+  const post = async (body, headers = auth, path = 'find') => {
+    const r = await fetch(`${origin}/api/${path}`, { method: 'POST', headers: { ...base, ...headers }, body: JSON.stringify(body) });
     return { status: r.status, data: await r.json() };
   };
   return { post, calls: () => calls };
@@ -99,4 +101,36 @@ test('/api/find：跟整理句子共用每月額度，用完就停', async (t) =
   assert.equal(second.status, 429);
   assert.equal(second.data.error, 'budget_exhausted');
   assert.equal(f.calls(), 1);
+});
+
+const FIX = { asset: '蛋糕', texts: ['然後蛋糕高的像一面強', '我要台頭才看得到草梅'] };
+
+test('修字的輸入檢查：一到四句、每句有內容、長度在範圍內', () => {
+  assert.deepEqual(validateFixInput(FIX), FIX);
+  assert.equal(validateFixInput({ ...FIX, texts: [] }), null);
+  assert.equal(validateFixInput({ ...FIX, texts: ['a', 'b', 'c', 'd', 'e'] }), null);
+  assert.equal(validateFixInput({ ...FIX, texts: ['，。'] }), null);
+  assert.equal(validateFixInput({ ...FIX, texts: ['字'.repeat(201)] }), null);
+  assert.equal(validateFixInput({ ...FIX, asset: '' }), null);
+  assert.equal(validateFixInput({ ...FIX, extra: 1 }), null);
+});
+
+test('修字的結果檢查：句數要一樣，不能多出內容、不能少一大截', () => {
+  const good = { texts: ['蛋糕高的像一面牆', '我要抬頭才看得到草莓'] };
+  assert.deepEqual(validateFixed(good, FIX), good.texts);
+  assert.equal(validateFixed({ texts: [good.texts[0]] }, FIX), null);
+  assert.equal(validateFixed({ texts: [good.texts[0], ''] }, FIX), null);
+  assert.equal(validateFixed({ texts: [good.texts[0], '我要抬頭才看得到那顆又大又紅、閃閃發亮的草莓，真是太壯觀了'] }, FIX), null);
+  assert.equal(validateFixed({ texts: ['牆', good.texts[1]] }, FIX), null);
+  assert.equal(validateFixed({ texts: [1, 2] }, FIX), null);
+});
+
+test('/api/fix：幾句進去幾句出來；結果不合格就回失敗', async (t) => {
+  const f = await fixture(t, () => ({ texts: ['蛋糕高的像一面牆', '我要抬頭才看得到草莓'] }));
+  assert.equal((await f.post(FIX, {}, 'fix')).status, 401);
+  assert.equal((await f.post({ ...FIX, texts: [] }, undefined, 'fix')).status, 400);
+  assert.equal(f.calls(), 0);
+  assert.deepEqual(await f.post(FIX, undefined, 'fix'), { status: 200, data: { texts: ['蛋糕高的像一面牆', '我要抬頭才看得到草莓'] } });
+  const bad = await fixture(t, () => ({ texts: ['只有一句'] }));
+  assert.deepEqual(await bad.post(FIX, undefined, 'fix'), { status: 503, data: { error: 'unavailable' } });
 });

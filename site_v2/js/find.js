@@ -2,7 +2,7 @@ import { getAsset } from './models/index.js';
 import { store, uid, esc } from './store.js';
 import { createSceneView, newScene, canPeek } from './scene.js';
 import { findSpots, interleave } from './spots.js';
-import { apiState, refreshSession, findQuestions, tidyNotes } from './api.js';
+import { apiState, refreshSession, findQuestions, fixSpoken } from './api.js';
 import { createRecognizer, speechSupported } from './speech.js';
 import { ICON } from './icons.js';
 
@@ -10,7 +10,7 @@ import { ICON } from './icons.js';
  * 發現：擺完場景後再看一次。場景是活的，選「整個畫面」或其中一個物件，鏡頭滑過去對準它；
  * 面板一次問一句：整體畫面、大小比較、物件關係、延伸名牌的比喻、感官、視角，輪流換方向。
  * 每一頁的第一題是 spots.js 預先寫好的，進來就看得到；AI 在背景照場景和先前的觀察，一次出好後面的題。
- * 語音說的話由 AI 修正聽錯的字。
+ * 語音說的話累積兩句由 AI 修一次聽錯的字；學生可以點句子自己改。
  * 說出來的句子存在 project.finds，寫作頁排在最前面。
  */
 export function createFind(stage, { el }) {
@@ -28,6 +28,9 @@ export function createFind(stage, { el }) {
   let assetName = '';  // 離開後才收到的語音也要知道在講哪個素材
   let asking = false;  // 背景正在請 AI 出題
   const fixing = new Set(); // 正在修字的那幾句
+  let fixBusy = false;
+  const FIX_AT = 2;         // 語音的句子累積到幾句才送去修字
+  let editing = null;       // 學生正在改字的那一句
 
   const tabOf = (key) => tabs.find((t) => t.key === key);
   // 場景改過以後對不上的句子，歸回整個畫面
@@ -170,29 +173,65 @@ export function createFind(stage, { el }) {
     asking = false;
   }
 
-  /** 語音說的話交給 AI 修正聽錯的字；修好前這一句先淡淡地閃 */
-  async function fixSpoken(find, name) {
-    await refreshSession();
-    if (!apiState.enabled || !apiState.signedIn) return;
-    const forProject = project;
-    fixing.add(find.id);
-    if (asset) renderPanel(false, true);
+  /**
+   * 語音說的句子（raw）累積到兩句，一次交給 AI 修正聽錯的字；離開這一頁時把剩下的一起修掉。
+   * 打字的句子、學生自己改過的句子不送。修的時候那幾句先淡淡地閃。
+   */
+  async function fixRaw(all, forProject = project) {
+    const raw = forProject.finds.filter((f) => f.raw && !fixing.has(f.id));
+    if (fixBusy || raw.length < (all ? 1 : FIX_AT)) return;
+    fixBusy = true;
+    const batch = raw.slice(0, 4);
+    const here = () => asset && project === forProject;
+    let ok = false;
     try {
-      const sentences = await tidyNotes({ asset: name, angle: '', text: find.text.slice(0, 400), fix: true });
-      const text = sentences.map((x) => x.text).join('，');
-      if (text && forProject.finds.includes(find)) { find.text = text; store.save(); }
-    } catch { /* 修不了就留原本的字 */ }
-    fixing.delete(find.id);
-    if (asset && project === forProject) renderPanel(false, true);
+      await refreshSession();
+      if (apiState.enabled && apiState.signedIn) {
+        batch.forEach((f) => fixing.add(f.id));
+        if (here()) renderPanel(false, true);
+        const sent = batch.map((f) => f.text.slice(0, 200));
+        const texts = await fixSpoken({ asset: assetName, texts: sent });
+        batch.forEach((f, k) => {
+          // 等的時候被學生改過或刪掉的句子不動
+          if (!f.raw || f.text.slice(0, 200) !== sent[k] || !forProject.finds.includes(f)) return;
+          f.text = texts[k];
+          delete f.raw;
+        });
+        store.save();
+        ok = true;
+      }
+    } catch { /* 修不了就留原本的字，下次再一起送 */ }
+    batch.forEach((f) => fixing.delete(f.id));
+    fixBusy = false;
+    if (here()) { renderPanel(false, true); void fixRaw(); }
+    // 已經離開了：這一批修成功才接著修剩下的，免得連不上時一直重試
+    else if (ok) {
+      // 寫作頁可能已經開著，請它把字塊換成修好的字
+      window.dispatchEvent(new CustomEvent('xsm:finds'));
+      void fixRaw(true, forProject);
+    }
   }
 
   function add(text, spot = open, via = 'typed') {
     const t = text.trim();
     if (!t) return;
     const find = { id: uid(), spot, text: t };
+    if (via === 'voice') find.raw = true;
     project.finds.push(find);
     store.save();
-    if (via === 'voice') void fixSpoken(find, (tabOf(spot)?.uids && tabOf(spot).name) || assetName);
+    // 已經離開這一頁才收到的語音，直接修掉
+    if (via === 'voice') void fixRaw(!asset);
+  }
+
+  /** 學生自己改字：改過的句子不再送 AI；清空等於刪掉 */
+  function saveEdit(text) {
+    const f = project.finds.find((x) => x.id === editing);
+    editing = null;
+    if (!f) return;
+    const t = text.trim();
+    if (!t) project.finds = project.finds.filter((x) => x !== f);
+    else if (t !== f.text) { f.text = t; delete f.raw; }
+    store.save();
   }
 
   const rec = createRecognizer({
@@ -248,6 +287,7 @@ export function createFind(stage, { el }) {
     const tab = tabOf(open);
     const ask = askOf(tab);
     const typed = el.querySelector('.say textarea')?.value || '';
+    const editNow = el.querySelector('.find-edit input')?.value;
     const mic = speechSupported ? `
         <button type="button" class="mic${rec.on ? ' on' : ''}" data-mic aria-pressed="${rec.on}" aria-label="${rec.on ? '停止' : '說'}" title="${rec.on ? '停止' : '說'}">${rec.on ? ICON.stop : ICON.mic}</button>` : '';
     el.querySelector('.find-panel').innerHTML = `
@@ -262,7 +302,9 @@ export function createFind(stage, { el }) {
         <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
       </form>
       ${project.finds.length ? `<ul class="finds">${project.finds.map((f) => `
-        <li class="${keyOf(f) === open ? 'here' : ''}${fixing.has(f.id) ? ' tidying' : ''}"><button type="button" class="find-text" data-tab="${esc(keyOf(f))}">${esc(f.text)}</button><button type="button" class="icon-btn ghost" data-del="${f.id}" aria-label="刪除" title="刪除">${ICON.close}</button></li>`).join('')}</ul>` : ''}`;
+        <li class="${keyOf(f) === open ? 'here' : ''}${fixing.has(f.id) ? ' tidying' : ''}">${f.id === editing
+    ? `<form class="find-edit" data-form="edit"><input name="text" value="${esc(editNow ?? f.text)}" aria-label="修改" maxlength="200" autocomplete="off"></form>`
+    : `<button type="button" class="find-text" data-edit="${f.id}" aria-label="修改：${esc(f.text)}">${esc(f.text)}</button>`}<button type="button" class="icon-btn ghost" data-del="${f.id}" aria-label="刪除" title="刪除">${ICON.close}</button></li>`).join('')}</ul>` : ''}`;
     // 重畫面板不清掉打到一半的字（送出、換頁時由呼叫的地方自己清）
     if (keep && !rec.on) el.querySelector('.say textarea').value = typed;
   }
@@ -315,6 +357,7 @@ export function createFind(stage, { el }) {
 
   function onSubmit(ev) {
     ev.preventDefault();
+    if (ev.target.dataset.form === 'edit') { saveEdit(ev.target.text.value); renderPanel(false, true); return; }
     if (rec.on) { rec.stop(); return; }
     const before = project.finds.length;
     sendTyped();
@@ -323,7 +366,15 @@ export function createFind(stage, { el }) {
     el.querySelector('.say textarea').focus({ preventScroll: true });
   }
 
+  // 改到一半點到別的地方，就當作改好了
+  function onBlur(ev) {
+    if (!editing || !ev.target.matches('.find-edit input')) return;
+    const value = ev.target.value;
+    setTimeout(() => { if (editing && asset && !el.querySelector('.find-edit input:focus')) { saveEdit(value); renderPanel(false, true); } }, 0);
+  }
+
   function onKey(ev) {
+    if (ev.key === 'Escape' && ev.target.matches('.find-edit input')) { editing = null; renderPanel(false, true); return; }
     // Enter 送出，Shift+Enter 換行；選字中的 Enter 留給輸入法
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || !ev.target.matches('.say textarea')) return;
     ev.preventDefault();
@@ -343,6 +394,15 @@ export function createFind(stage, { el }) {
       return;
     }
     if (d.tab) { select(d.tab); return; }
+    if (d.edit) {
+      if (fixing.has(d.edit)) return; // 正在修字的句子等它修完
+      editing = d.edit;
+      renderPanel(false, true);
+      const input = el.querySelector('.find-edit input');
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(input.value.length, input.value.length);
+      return;
+    }
     if ('askNext' in d) {
       next(true);
       return;
@@ -392,6 +452,7 @@ export function createFind(stage, { el }) {
       ctx = null;
       asking = false;
       fixing.clear();
+      editing = null;
       el.innerHTML = '<div class="find-tabs" role="radiogroup" aria-label="發現"></div><section class="panel find-panel"></section>';
       // 先把場景擺好，疊放的高度才會寫回場景資料，再認看點
       view.enter(project.scene);
@@ -401,9 +462,11 @@ export function createFind(stage, { el }) {
       renderTabs();
       view.focus(null, true);
       void askAI(); // 背景出題，畫面不等
+      void fixRaw(); // 上次沒修到的語音句子
       el.addEventListener('submit', onSubmit);
       el.addEventListener('keydown', onKey);
       el.addEventListener('click', onClick);
+      el.addEventListener('focusout', onBlur);
       const c = stage.canvas;
       c.addEventListener('pointerdown', onDown);
       c.addEventListener('pointerup', onUp);
@@ -412,11 +475,15 @@ export function createFind(stage, { el }) {
     },
     leave() {
       ctx = null; // 離開時送出的最後一句不再觸發出題
+      const edit = el.querySelector('.find-edit input');
+      if (editing && edit) saveEdit(edit.value);
       if (rec.on) rec.stop();
       else sendTyped();
+      void fixRaw(true); // 還沒修的語音句子，離開前一起修掉
       el.removeEventListener('submit', onSubmit);
       el.removeEventListener('keydown', onKey);
       el.removeEventListener('click', onClick);
+      el.removeEventListener('focusout', onBlur);
       const c = stage.canvas;
       clearTimeout(fadeTimer);
       c.style.cursor = '';

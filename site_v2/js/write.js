@@ -58,6 +58,13 @@ export function createWrite(stage, { el, go }) {
   /** 擺完場景後說的新比喻，排在觀察紀錄前面 */
   const finds = () => [...new Set((project.finds || []).map((f) => f.text))];
 
+  const findChips = () => finds().map((t) => `<button type="button" class="chip find" data-insert="${esc(t)}">${esc(t)}</button>`).join('');
+  // 語音的句子離開發現頁後才修好字：只換這一排字塊，不動正在寫的文章
+  function onFinds() {
+    const row = el.querySelector('.chips[aria-label="發現"]');
+    if (row) row.innerHTML = findChips();
+  }
+
   function render() {
     const list = chips();
     el.innerHTML = `
@@ -70,7 +77,7 @@ export function createWrite(stage, { el, go }) {
             <button type="button" role="radio" aria-checked="${view === 'eye'}" aria-label="${esc(eyeName)}的視角" title="${esc(eyeName)}的視角" data-view="eye"><img src="${eyeImage}" alt=""></button>
           </div>` : ''}
           <div class="chips" aria-label="物件">${nameChips()}</div>
-          ${finds().length ? `<div class="chips" aria-label="發現">${finds().map((t) => `<button type="button" class="chip find" data-insert="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+          ${finds().length ? `<div class="chips" aria-label="發現">${findChips()}</div>` : ''}
           ${list.length ? `<div class="chips" aria-label="紀錄">${list.map((t) => `<button type="button" class="chip" data-insert="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
         </div>
         <div class="write-right">
@@ -173,11 +180,13 @@ export function createWrite(stage, { el, go }) {
       el.addEventListener('input', onInput);
       el.addEventListener('focusin', onFocus);
       el.addEventListener('click', onClick);
+      window.addEventListener('xsm:finds', onFinds);
     },
     leave() {
       el.removeEventListener('input', onInput);
       el.removeEventListener('focusin', onFocus);
       el.removeEventListener('click', onClick);
+      window.removeEventListener('xsm:finds', onFinds);
       el.innerHTML = '';
     },
   };

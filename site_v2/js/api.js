@@ -49,6 +49,13 @@ export async function findQuestions(input) {
   return data;
 }
 
+/** 發現步驟修語音的字：{ asset, texts: [幾句話] } → [修好的幾句]，句數一樣 */
+export async function fixSpoken(input) {
+  const data = await request('fix', { method: 'POST', body: input });
+  if (!Array.isArray(data.texts) || data.texts.length !== input.texts.length) throw new Error('unavailable');
+  return data.texts;
+}
+
 /** 回答交給 AI 整理：{ asset, item: 'shape/color', text, fix } → [{ text, item }] */
 export async function tidyNotes(input) {
   const data = await request('notes', { method: 'POST', body: input });

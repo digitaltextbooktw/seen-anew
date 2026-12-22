@@ -1,10 +1,10 @@
 /**
- * Cloudflare Worker：提供 site_v2 網頁，以及兩個 AI 功能：/api/notes（整理觀察句子）、/api/find（發現步驟出題）。
+ * Cloudflare Worker：提供 site_v2 網頁，以及三個 AI 功能：/api/notes（整理觀察句子）、/api/find（發現步驟出題）、/api/fix（發現步驟修語音的字）。
  * 不用登入；OpenAI 金鑰存在 Worker 的 secret，網頁拿不到。
- * 防亂用：只開放這兩種用途、模型和提示寫死、每個連線來源限頻率、每天和每月花費上限存在 D1（重新部署不歸零）。
+ * 防亂用：只開放這三種用途、模型和提示寫死、每個連線來源限頻率、每天和每月花費上限存在 D1（重新部署不歸零）。
  * Origin 和 X-Requested-With 只擋別的網站借用，擋不住直接寫程式呼叫；真正的防線是花費上限。
  */
-import { openaiNotes, validateNotesInput, validateSentences } from '../server/notes.mjs';
+import { openaiNotes, validateNotesInput, validateSentences, openaiFix, validateFixInput, validateFixed } from '../server/notes.mjs';
 import { openaiFind, validateFindInput, validateQuestions } from '../server/find.mjs';
 
 const MODEL = 'gpt-5.4-mini-2026-03-17';
@@ -84,7 +84,8 @@ async function api(request, env, ctx, url) {
     return json(200, enabled ? { enabled: true, csrf: 'open' } : { enabled: false });
   }
   const find = url.pathname === '/api/find';
-  if (url.pathname !== '/api/notes' && !find) throw new ApiError(404, 'not_found');
+  const fix = url.pathname === '/api/fix';
+  if (url.pathname !== '/api/notes' && !find && !fix) throw new ApiError(404, 'not_found');
   if (request.method !== 'POST') throw new ApiError(405, 'method_not_allowed');
   // 只接受從這個網站自己的網頁送出的請求
   if (request.headers.get('origin') !== url.origin || request.headers.get('x-requested-with') !== 'xiangshenme') throw new ApiError(403, 'forbidden');
@@ -110,7 +111,7 @@ async function api(request, env, ctx, url) {
   if (Math.random() < 0.02) ctx.waitUntil(db.prepare('DELETE FROM rates WHERE expires <= ?1').bind(now).run());
 
   const body = await readJson(request);
-  const input = find ? validateFindInput(body) : validateNotesInput(body);
+  const input = find ? validateFindInput(body) : fix ? validateFixInput(body) : validateNotesInput(body);
   if (!input) throw new ApiError(400, 'invalid_input');
 
   await charge(db, now, cost, cap, dayCap);
@@ -122,6 +123,13 @@ async function api(request, env, ctx, url) {
     catch { questions = null; }
     if (!questions) throw new ApiError(503, 'unavailable');
     return json(200, questions);
+  }
+  if (fix) {
+    let texts = null;
+    try { texts = validateFixed(await openaiFix(input, { apiKey: env.OPENAI_API_KEY, model: MODEL }, fetchNoRedirect), input); }
+    catch { texts = null; }
+    if (!texts) throw new ApiError(503, 'unavailable');
+    return json(200, { texts });
   }
   let sentences = null;
   try { sentences = validateSentences(await openaiNotes(input, { apiKey: env.OPENAI_API_KEY, model: MODEL }, fetchNoRedirect), input); }

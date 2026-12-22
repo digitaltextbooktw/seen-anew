@@ -4,7 +4,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, sep, extname } from 'node:path';
 import { Ledger, ApiError } from './ledger.mjs';
-import { openaiNotes, validateNotesInput, validateSentences } from './notes.mjs';
+import { openaiNotes, validateNotesInput, validateSentences, openaiFix, validateFixInput, validateFixed } from './notes.mjs';
 import { openaiFind, validateFindInput, validateQuestions } from './find.mjs';
 
 const ROOT = fileURLToPath(new URL('../site_v2/', import.meta.url));
@@ -38,7 +38,7 @@ export function canAutoLogin(config, req) {
     !Object.keys(req.headers).some(h => h === 'forwarded' || h === 'x-real-ip' || h.startsWith('x-forwarded-'));
 }
 
-export async function createApp(config, { notesProvider = openaiNotes, findProvider = openaiFind, clock = Date.now } = {}) {
+export async function createApp(config, { notesProvider = openaiNotes, findProvider = openaiFind, fixProvider = openaiFix, clock = Date.now } = {}) {
   const ledger = new Ledger(config.dbPath);
   let running = 0; // 正在等 AI 回覆的整理數
   const staticRoot = await realpath(ROOT);
@@ -115,8 +115,27 @@ export async function createApp(config, { notesProvider = openaiNotes, findProvi
       if (url.pathname === '/api/session' && req.method === 'DELETE') {
         ledger.logout(id); res.setHeader('Set-Cookie', cookie('', 0)); send(res, 200, { ok: true }); return;
       }
-      if (!['/api/notes', '/api/find'].includes(url.pathname) || req.method !== 'POST') throw new ApiError(404, 'not_found');
+      if (!['/api/notes', '/api/find', '/api/fix'].includes(url.pathname) || req.method !== 'POST') throw new ApiError(404, 'not_found');
       if (!config.enabled) throw new ApiError(503, 'unavailable');
+      if (url.pathname === '/api/fix') {
+        // 發現步驟修字：語音的回答累積幾句才送一次，次數算在整理句子的額度裡
+        ledger.limit(`notes-minute:${id}`, 20, 60000, now);
+        ledger.limit(`notes-day:${id}`, 300, 86400000, now);
+        ledger.limit('notes-class-day', 3000, 86400000, now);
+        const input = validateFixInput(await jsonBody(req));
+        if (!input) throw new ApiError(400, 'invalid_input');
+        if (running >= 20) throw new ApiError(429, 'busy');
+        ledger.charge(monthTaipei(now), config.notesCost, config.monthlyCap);
+        running++;
+        try {
+          let texts;
+          try { texts = validateFixed(await fixProvider(input, config), input); }
+          catch { texts = null; }
+          if (!texts) throw new ApiError(503, 'unavailable');
+          send(res, 200, { texts });
+        } finally { running--; }
+        return;
+      }
       if (url.pathname === '/api/find') {
         // 發現步驟出題：進這一步、場景或觀察有變才呼叫一次
         ledger.limit(`find-minute:${id}`, 6, 60000, now);
