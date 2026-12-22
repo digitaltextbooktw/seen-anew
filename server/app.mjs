@@ -42,7 +42,8 @@ export async function createApp(config, { notesProvider = openaiNotes, clock = D
   let running = 0; // 正在等 AI 回覆的整理數
   const staticRoot = await realpath(ROOT);
   const index = await readFile(resolve(staticRoot, 'index.html'), 'utf8');
-  const importMap = index.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1] || '';
+  // 瀏覽器算 hash 前會把 CRLF 轉成 LF，這裡照做，Windows 上的檔案才對得上
+  const importMap = (index.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1] || '').replace(/\r\n?/g, '\n');
   const inlineHash = createHash('sha256').update(importMap).digest('base64');
   const digest = (scope, value) => createHmac('sha256', config.secret).update(`${scope}:${value}`).digest('hex');
   const cookieName = config.production ? '__Host-xiang-session' : 'xiang-session';
