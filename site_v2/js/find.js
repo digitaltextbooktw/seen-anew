@@ -196,14 +196,24 @@ export function createFind(stage, { el }) {
           if (!f.raw || f.text.slice(0, 200) !== sent[k] || !forProject.finds.includes(f)) return;
           f.text = texts[k];
           delete f.raw;
+          delete f.tries;
         });
         store.save();
         ok = true;
       }
-    } catch { /* 修不了就留原本的字，下次再一起送 */ }
+    } catch {
+      // 修不了就留原本的字。同一句最多試兩次，之後不再送，免得連不上時一直重試、一直扣額度
+      batch.forEach((f) => {
+        if (!f.raw) return;
+        f.tries = (f.tries || 0) + 1;
+        if (f.tries >= 2) { delete f.raw; delete f.tries; }
+      });
+      store.save();
+    }
     batch.forEach((f) => fixing.delete(f.id));
     fixBusy = false;
-    if (here()) { renderPanel(false, true); void fixRaw(); }
+    // 這一批修成功才接著修下一批；失敗就停，等學生下一次說話或離開時再試
+    if (here()) { renderPanel(false, true); if (ok) void fixRaw(); }
     // 已經離開了：這一批修成功才接著修剩下的，免得連不上時一直重試
     else if (ok) {
       // 寫作頁可能已經開著，請它把字塊換成修好的字
@@ -230,7 +240,7 @@ export function createFind(stage, { el }) {
     if (!f) return;
     const t = text.trim();
     if (!t) project.finds = project.finds.filter((x) => x !== f);
-    else if (t !== f.text) { f.text = t; delete f.raw; }
+    else if (t !== f.text) { f.text = t; delete f.raw; delete f.tries; }
     store.save();
   }
 
