@@ -18,7 +18,7 @@ const VEHICLES = ['bicycle', 'bus', 'car', 'motorcycle'];
 
 /** 問句依「怎麼問才通」分組：同一組的素材，動作、感覺、變化的問法一樣 */
 export function questionGroup(asset) {
-  if (asset.id === 'tree') return 'plant';
+  if (['tree', 'flower', 'grass'].includes(asset.id)) return 'plant';
   if (BUILDINGS.includes(asset.id)) return 'building';
   if (VEHICLES.includes(asset.id)) return 'vehicle';
   if (asset.cat === 'animal' || asset.cat === 'people') return 'living';
