@@ -7,10 +7,11 @@ import { validateFindInput, validateQuestions } from '../server/find.mjs';
 
 const INPUT = {
   objects: [
-    { id: 'o0', name: '蛋糕', as: '城堡', notes: ['一層又一層', '摸起來軟軟的'], facts: ['城堡被放大了'] },
-    { id: 'o1', name: '小人', as: '', notes: [], facts: [] },
+    { id: 'o0', name: '蛋糕', as: '城堡', likes: ['城堡'], notes: ['一層又一層', '摸起來軟軟的'], facts: ['城堡被放大了'], ask: ['detail', 'sense', 'extend'] },
+    { id: 'o1', name: '小人', as: '', likes: [], notes: [], facts: [], ask: ['relation', 'view', 'change'] },
   ],
   facts: ['小人在城堡旁邊，城堡比小人大很多'],
+  ask: ['detail', 'relation'],
   said: ['城堡有堅固的城牆'],
 };
 const GOOD = {
@@ -32,6 +33,12 @@ test('輸入檢查：欄位、物件數、長度、id 都要對', () => {
   assert.equal(validateFindInput({ ...INPUT, objects: [{ ...INPUT.objects[0], notes: ['字'.repeat(41)] }] }), null);
   assert.equal(validateFindInput({ ...INPUT, said: ['a', 'b', 'c', 'd', 'e'] }), null);
   assert.equal(validateFindInput({ ...INPUT, facts: [1] }), null);
+  // 出題方向：每個物件和整個畫面都要有，而且是認得的方向；名牌和聯想可以是空的
+  assert.equal(validateFindInput({ ...INPUT, ask: [] }), null);
+  assert.equal(validateFindInput({ ...INPUT, ask: ['praise'] }), null);
+  assert.equal(validateFindInput({ ...INPUT, objects: [{ ...INPUT.objects[0], ask: ['detail', 'sense', 'extend', 'view', 'change'] }] }), null);
+  assert.equal(validateFindInput({ ...INPUT, objects: [{ ...INPUT.objects[0], likes: ['字'.repeat(13)] }] }), null);
+  assert.ok(validateFindInput({ ...INPUT, objects: [INPUT.objects[1]] }));
   assert.deepEqual(validateFindInput({ ...INPUT, said: ['城\u200b堡', ' '] }).said, ['城 堡']);
 });
 
