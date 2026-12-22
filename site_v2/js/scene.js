@@ -544,7 +544,7 @@ export function newScene(assetId, pose) {
 }
 
 /** 把場景資料畫成一張圖（JPEG dataURL） */
-export function captureScene(stage, data, maxW = 1280, { eye, marks } = {}) {
+export function captureScene(stage, data, maxW = 1280, { eye } = {}) {
   const world = createWorld();
   const was = stage.active;
   stage.scene.add(world.root);
@@ -555,15 +555,6 @@ export function captureScene(stage, data, maxW = 1280, { eye, marks } = {}) {
   stage.pitched();
   world.load(stage, data);
   world.settle(); // 範例只寫了 x、z，疊在別的東西上的高度在這裡算
-  if (marks) {
-    // 每個物件在圖上的位置（0–1），給「發現」把看點標在畫面上
-    const box = new THREE.Box3();
-    stage.camera.updateMatrixWorld();
-    world.nodes.forEach((n, id) => {
-      box.setFromObject(n.wrap).getCenter(_tv).project(stage.camera);
-      marks[id] = [(_tv.x + 1) / 2, (1 - _tv.y) / 2];
-    });
-  }
   const from = eye ? world.nodes.get(eye) : null;
   if (from) {
     // 從這個物件的位置看出去，自己不入鏡
@@ -591,6 +582,111 @@ export function captureScene(stage, data, maxW = 1280, { eye, marks } = {}) {
   if (was && was.keepsLook) stage.scene.background.copy(bg);
   else stage.resetLook();
   return url;
+}
+
+/* ---------- 場景檢視：只看不改，鏡頭滑到指定的物件 ---------- */
+
+/**
+ * 「發現」用的場景：照場景資料擺好，鏡頭可以滑到整個畫面或其中幾個物件。
+ * free 是畫面上沒被面板蓋住的區域（0–1 的比例），鏡頭把目標擺在這一塊的中間。
+ */
+export function createSceneView(stage) {
+  const world = createWorld();
+  world.root.visible = false;
+  stage.scene.add(world.root);
+  const base = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const up = new THREE.Vector3();
+  const box = new THREE.Box3();
+  const corner = new THREE.Vector3();
+  const cur = { x: 0, y: 0, zoom: 1 };
+  const goal = { x: 0, y: 0, zoom: 1 };
+  let free = { x: 0, y: 0, w: 1, h: 1 };
+  let target = null;
+  let live = false;
+
+  function apply() {
+    stage.camera.position.copy(base).addScaledVector(right, cur.x).addScaledVector(up, cur.y);
+    stage.camera.zoom = cur.zoom;
+    stage.camera.updateProjectionMatrix();
+    stage.camera.updateMatrixWorld();
+  }
+
+  /** 算出把這幾個物件（null 是全部）放進 free 的鏡頭位置與倍率 */
+  function aim() {
+    const picked = target ? target.map((id) => world.nodes.get(id)).filter(Boolean) : [];
+    const nodes = picked.length ? picked : [...world.nodes.values()];
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    nodes.forEach((n) => {
+      n.wrap.updateMatrixWorld(true);
+      box.setFromObject(n.wrap);
+      for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(base);
+        const x = corner.dot(right);
+        const y = corner.dot(up);
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+    });
+    if (!nodes.length) { x0 = y0 = -1; x1 = y1 = 1; }
+    const whole = !picked.length;
+    const pad = whole ? 1.3 : picked.length > 1 ? 1.5 : 2.4; // 單一物件留多一點周圍，看得到它旁邊有什麼
+    const fit = Math.min((free.w * stage.viewW) / ((x1 - x0) * pad), (free.h * stage.viewH) / ((y1 - y0) * pad));
+    goal.zoom = clamp(fit, 0.3, whole ? 1.15 : 4);
+    // free 的中心離畫面中心多遠（世界單位，倍率 1 時）
+    const ox = (free.x + free.w / 2 - 0.5) * stage.viewW;
+    const oy = (0.5 - (free.y + free.h / 2)) * stage.viewH;
+    goal.x = (x0 + x1) / 2 - ox / goal.zoom;
+    goal.y = (y0 + y1) / 2 - oy / goal.zoom;
+  }
+
+  return {
+    keepsLook: true,
+    enter(data) {
+      stage.pitched();
+      base.copy(stage.camera.position);
+      right.set(1, 0, 0).applyQuaternion(stage.camera.quaternion);
+      up.set(0, 1, 0).applyQuaternion(stage.camera.quaternion);
+      world.root.visible = true;
+      world.load(stage, data);
+      world.settle();
+      live = true;
+      target = null;
+      aim();
+      Object.assign(cur, goal);
+      apply();
+    },
+    leave() {
+      live = false;
+      world.root.visible = false;
+      world.clear();
+      stage.camera.zoom = 1;
+      stage.camera.updateProjectionMatrix();
+      stage.pitched();
+      stage.resetLook();
+    },
+    /** uids：要看的物件；null 看整個畫面。jump 為 true 時直接到位 */
+    focus(uids, jump) {
+      target = uids && uids.length ? uids : null;
+      aim();
+      if (jump || stage.reduced) { Object.assign(cur, goal); apply(); }
+    },
+    setFree(rect) { free = rect; if (live) { aim(); Object.assign(cur, goal); apply(); } },
+    update(dt) {
+      if (!live) return;
+      const k = 1 - Math.exp(-dt * 5.5);
+      cur.x += (goal.x - cur.x) * k;
+      cur.y += (goal.y - cur.y) * k;
+      cur.zoom *= Math.pow(goal.zoom / cur.zoom, k);
+      apply();
+    },
+    /** 這個位置按到哪個物件 */
+    pick(ev) {
+      stage.raycaster.setFromCamera(stage.ndc(ev), stage.camera);
+      const hit = stage.raycaster.intersectObjects(world.objects.children, true)[0];
+      for (let o = hit && hit.object; o; o = o.parent) if (o.userData.uid && world.nodes.has(o.userData.uid)) return o.userData.uid;
+      return null;
+    },
+  };
 }
 
 /* ---------- 場景編輯 ---------- */

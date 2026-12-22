@@ -138,7 +138,7 @@ function route() {
 
   document.body.dataset.mode = mode;
   document.body.dataset.step = step || '';
-  stage.active = mode === 'library' || mode === 'observe' || mode === 'scene' || mode === 'lesson' ? ctrl : null;
+  stage.active = mode === 'library' || mode === 'observe' || mode === 'scene' || mode === 'find' || mode === 'lesson' ? ctrl : null;
   current = { ctrl, asset };
 
   if (mode === 'library') library.enter();
