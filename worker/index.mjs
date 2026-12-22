@@ -1,10 +1,11 @@
 /**
- * Cloudflare Worker：提供 site_v2 網頁，以及唯一一個 AI 功能 /api/notes（整理觀察句子）。
+ * Cloudflare Worker：提供 site_v2 網頁，以及兩個 AI 功能：/api/notes（整理觀察句子）、/api/find（發現步驟出題）。
  * 不用登入；OpenAI 金鑰存在 Worker 的 secret，網頁拿不到。
- * 防亂用：只開放這一種用途、模型和提示寫死、每個連線來源限頻率、每天和每月花費上限存在 D1（重新部署不歸零）。
+ * 防亂用：只開放這兩種用途、模型和提示寫死、每個連線來源限頻率、每天和每月花費上限存在 D1（重新部署不歸零）。
  * Origin 和 X-Requested-With 只擋別的網站借用，擋不住直接寫程式呼叫；真正的防線是花費上限。
  */
 import { openaiNotes, validateNotesInput, validateSentences } from '../server/notes.mjs';
+import { openaiFind, validateFindInput, validateQuestions } from '../server/find.mjs';
 
 const MODEL = 'gpt-5.4-mini-2026-03-17';
 const MAX_BODY = 4096;
@@ -82,7 +83,8 @@ async function api(request, env, ctx, url) {
     // 不用登入：網頁只需要知道 AI 開著。csrf 欄位讓網頁照原本的流程送出
     return json(200, enabled ? { enabled: true, csrf: 'open' } : { enabled: false });
   }
-  if (url.pathname !== '/api/notes') throw new ApiError(404, 'not_found');
+  const find = url.pathname === '/api/find';
+  if (url.pathname !== '/api/notes' && !find) throw new ApiError(404, 'not_found');
   if (request.method !== 'POST') throw new ApiError(405, 'method_not_allowed');
   // 只接受從這個網站自己的網頁送出的請求
   if (request.headers.get('origin') !== url.origin || request.headers.get('x-requested-with') !== 'xiangshenme') throw new ApiError(403, 'forbidden');
@@ -98,16 +100,29 @@ async function api(request, env, ctx, url) {
   const db = env.DB;
   const ip = await sha256(`ip:${clientKey(request.headers.get('cf-connecting-ip'))}`);
   // 一個人一分鐘說不到 20 段；全站每天的量由每日花費上限管
-  await limit(db, `notes-minute:${ip}`, 20, 60000, now);
-  await limit(db, `notes-day:${ip}`, 300, 86400000, now);
+  if (find) {
+    await limit(db, `find-minute:${ip}`, 6, 60000, now);
+    await limit(db, `find-day:${ip}`, 80, 86400000, now);
+  } else {
+    await limit(db, `notes-minute:${ip}`, 20, 60000, now);
+    await limit(db, `notes-day:${ip}`, 300, 86400000, now);
+  }
   if (Math.random() < 0.02) ctx.waitUntil(db.prepare('DELETE FROM rates WHERE expires <= ?1').bind(now).run());
 
-  const input = validateNotesInput(await readJson(request));
+  const body = await readJson(request);
+  const input = find ? validateFindInput(body) : validateNotesInput(body);
   if (!input) throw new ApiError(400, 'invalid_input');
 
   await charge(db, now, cost, cap, dayCap);
   // Workers 的 fetch 不支援 redirect: 'error'，改成 manual：被轉址時拿到 3xx，當成失敗
   const fetchNoRedirect = (u, init) => fetch(u, { ...init, redirect: 'manual' });
+  if (find) {
+    let questions = null;
+    try { questions = validateQuestions(await openaiFind(input, { apiKey: env.OPENAI_API_KEY, model: MODEL }, fetchNoRedirect), input); }
+    catch { questions = null; }
+    if (!questions) throw new ApiError(503, 'unavailable');
+    return json(200, questions);
+  }
   let sentences = null;
   try { sentences = validateSentences(await openaiNotes(input, { apiKey: env.OPENAI_API_KEY, model: MODEL }, fetchNoRedirect), input); }
   catch { sentences = null; }

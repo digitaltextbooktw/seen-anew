@@ -758,9 +758,8 @@ body[data-mode="find"] #ui-find { display: block; }
 .find-panel { background: var(--ground); padding-left: 32px; box-shadow: -1px 0 0 var(--tone-2); }
 .find-body.fresh { animation: find-in .36s cubic-bezier(.2, .7, .2, 1) both; }
 @keyframes find-in { from { opacity: 0; transform: translateY(10px); } }
-.find-panel .chips { margin: 0 0 20px; }
-.find-panel .chip.like { background: var(--tone); border-color: transparent; }
-.find-panel .chip.like:hover { background: var(--tone-2); }
+.find-panel .prompt { margin-bottom: 20px; }
+.find-panel .ask-q { font-size: 24px; line-height: 1.5; }
 
 /* 場景下方的選單：整個畫面｜各個物件。黑色底塊滑到選中的那一格 */
 .find-tabs {

@@ -1,20 +1,22 @@
 import { getAsset } from './models/index.js';
 import { store, uid, esc } from './store.js';
-import { createSceneView, newScene } from './scene.js';
-import { findSpots } from './spots.js';
+import { createSceneView, newScene, canPeek } from './scene.js';
+import { findSpots, interleave } from './spots.js';
+import { apiState, refreshSession, findQuestions } from './api.js';
 import { createRecognizer, speechSupported } from './speech.js';
 import { ICON } from './icons.js';
 
 /**
  * 發現：擺完場景後再看一次。場景是活的，選「整個畫面」或其中一個物件，鏡頭滑過去對準它；
- * 面板帶出這個物件先前的觀察和聯想，問「這樣擺起來，又像什麼」。
+ * 面板一次問一句：整體畫面、大小比較、物件關係、延伸名牌的比喻、感官、視角，輪流換方向。
+ * AI 開著時由 AI 照場景和先前的觀察出題，否則用 spots.js 的固定題。
  * 說出來的句子存在 project.finds，寫作頁排在最前面。
  */
 export function createFind(stage, { el }) {
   const view = createSceneView(stage);
   let asset = null;
   let project = null;
-  let tabs = [];       // [{ key, name, uids, assetIds, asks: [{ q, uids }] }]
+  let tabs = [];       // [{ key, name, uids, asks: [{ q, uids }] }]
   let open = 'all';
   let asked = {};      // 每一頁問到第幾句
   let spoken = '';
@@ -26,41 +28,94 @@ export function createFind(stage, { el }) {
   const keyOf = (f) => (tabOf(f.spot) ? f.spot : 'all');
   const askOf = (tab) => tab.asks[(asked[tab.key] || 0) % tab.asks.length];
 
+  const notesOf = (id) => (store.data.notes[id] || []).map((n) => n.text);
+
+  /** 每一頁的問句先用固定的那一批（spots.js），AI 出的題到了再換上 */
   function buildTabs() {
     const objects = project.scene.objects.filter((o) => getAsset(o.assetId));
-    const spots = findSpots(project.scene, { assetOf: getAsset });
+    const spots = findSpots(project.scene, { assetOf: getAsset, notesOf, canPeek });
     const nameOf = (o) => (o.as || '').trim() || getAsset(o.assetId).name;
-    const heldIds = (o) => Object.values(o.held || {}).filter(Boolean).map((h) => h.assetId);
-    const ask = (s) => ({ q: s.q, uids: [...new Set(s.parts.map((p) => p.uid))] });
-    // 物件那一頁鏡頭只對準它自己；兩個東西的關係在整個畫面那一頁才一起入鏡
-    const pairs = spots.filter((s) => s.parts.length > 1);
+    const group = (list, uidsOf) => interleave(list.map((s) => s.qs.map((q) => ({ q, uids: uidsOf(s) }))));
+    const both = (s) => [...new Set(s.parts.map((p) => p.uid))];
+    const shared = spots.filter((s) => s.kind !== 'all' && both(s).length > 1);
     tabs = [{
       key: 'all', name: '整個畫面', uids: null,
-      assetIds: [...new Set(objects.flatMap((o) => [o.assetId, ...heldIds(o)]))],
-      asks: [{ q: spots[0].q, uids: null }, ...pairs.map(ask)],
+      // 整個畫面：先問整體，再輪流問兩個東西之間的事（鏡頭把那兩個一起框進來）
+      asks: group([spots[0], ...shared], (s) => (s.kind === 'all' ? null : both(s))),
     }];
     objects.forEach((o) => {
-      const mine = spots.filter((s) => s.parts.some((p) => p.uid === o.uid));
-      tabs.push({
-        key: `o:${o.uid}`, name: nameOf(o), uids: [o.uid],
-        assetIds: [...new Set([o.assetId, ...heldIds(o)])],
-        asks: mine.length ? mine.map((s) => ({ q: s.q, uids: [o.uid] })) : [{ q: `現在的${nameOf(o)}，又像什麼？哪裡像？`, uids: [o.uid] }],
-      });
+      // 物件那一頁鏡頭只對準它自己：名牌的延伸、它跟別人的關係、大小、視角、感官輪流問
+      const mine = spots.filter((s) => s.kind !== 'all' && s.parts.some((p) => p.uid === o.uid));
+      tabs.push({ key: `o:${o.uid}`, name: nameOf(o), uids: [o.uid], asks: group(mine, () => [o.uid]) });
+    });
+    return { objects, spots };
+  }
+
+  /** 交給 AI 出題的資料：物件、名牌、先前的觀察、場景裡發生的事。控制在伺服器收得下的大小 */
+  function aiInput({ objects, spots }) {
+    const cut = (t, n) => [...String(t).trim()].slice(0, n).join('');
+    const factsOf = (test) => [...new Set(spots.filter((s) => s.fact && test(s)).map((s) => cut(s.fact, 30)))];
+    const list = objects.slice(0, 6);
+    const input = {
+      objects: list.map((o, i) => ({
+        id: `o${i}`,
+        name: cut(getAsset(o.assetId).name, 20),
+        as: cut(o.as || '', 12),
+        notes: [...new Set(notesOf(o.assetId).map((t) => cut(t, 40)).filter(Boolean))].slice(0, 3),
+        facts: factsOf((s) => s.parts.length === 1 && s.parts[0].uid === o.uid).slice(0, 3),
+      })),
+      facts: factsOf((s) => s.parts.length > 1).slice(0, 6),
+      said: project.finds.slice(-4).map((f) => cut(f.text, 60)),
+    };
+    const big = () => new TextEncoder().encode(JSON.stringify(input)).length > 3800;
+    while (big() && input.said.length) input.said.shift();
+    while (big() && input.objects.some((o) => o.notes.length)) input.objects.forEach((o) => o.notes.pop());
+    return { input, keys: list.map((o) => `o:${o.uid}`) };
+  }
+
+  const hash = (text) => { let h = 5381; for (const c of text) h = ((h * 33) ^ c.codePointAt(0)) >>> 0; return h.toString(36); };
+
+  /** AI 的題排到固定題前面；正在看的那一頁如果已經在回答，眼前這一題不動，AI 的題排在它後面 */
+  function useAI(found, keys) {
+    const apply = (tab, qs, uids) => {
+      if (!tab || !qs.length) return;
+      const fresh = qs.map((q) => ({ q, uids }));
+      const rest = tab.asks.filter((a) => !qs.includes(a.q));
+      const ta = tab.key === open ? el.querySelector('.say textarea') : null;
+      const busy = tab.key === open && (rec.on || (ta && ta.value.trim()) || (asked[tab.key] || 0) > 0);
+      if (busy) {
+        const now = askOf(tab);
+        tab.asks = [now, ...fresh, ...rest.filter((a) => a !== now)];
+      } else {
+        tab.asks = [...fresh, ...rest];
+      }
+      asked[tab.key] = 0;
+      if (tab.key === open && !busy) { renderPanel(true); view.focus(askOf(tab).uids); }
+      else if (tab.key === open) renderPanel();
+    };
+    apply(tabOf('all'), found.all, null);
+    found.objects.forEach((o) => {
+      const key = keys[Number(o.id.slice(1))];
+      const tab = tabOf(key);
+      apply(tab, o.questions, tab ? tab.uids : null);
     });
   }
 
-  /** 這一頁的物件先前留下的觀察（obs）和聯想（like） */
-  function chipsOf(tab) {
-    const out = [];
-    const seen = new Set();
-    const push = (text, kind) => { if (text && !seen.has(text)) { seen.add(text); out.push({ text, kind }); } };
-    tab.assetIds.forEach((id) => {
-      (store.data.notes[id] || []).forEach((n) => {
-        push(n.text.trim().replace(/[。，、！？；：.,!?;:\s]+$/, ''), 'obs');
-        n.links.forEach((l) => push(`像${l.like}`, 'like'));
-      });
-    });
-    return out;
+  async function askAI(ctx) {
+    const { input, keys } = aiInput(ctx);
+    // 場景、名牌、觀察都沒變就用上次出的題，不重複花額度
+    const sig = hash(JSON.stringify({ ...input, said: [] }));
+    const saved = project.findAsks;
+    if (saved && saved.sig === sig) { useAI(saved, keys); return; }
+    const forAsset = asset;
+    await refreshSession();
+    if (!apiState.enabled || !apiState.signedIn || asset !== forAsset) return;
+    let found;
+    try { found = await findQuestions(input); } catch { return; }
+    if (asset !== forAsset) return;
+    project.findAsks = { sig, all: found.all, objects: found.objects };
+    store.save();
+    useAI(found, keys);
   }
 
   function add(text, spot = open) {
@@ -118,7 +173,6 @@ export function createFind(stage, { el }) {
   function renderPanel(fresh) {
     const tab = tabOf(open);
     const ask = askOf(tab);
-    const chips = chipsOf(tab);
     const mic = speechSupported ? `
         <button type="button" class="mic${rec.on ? ' on' : ''}" data-mic aria-pressed="${rec.on}" aria-label="${rec.on ? '停止' : '說'}" title="${rec.on ? '停止' : '說'}">${rec.on ? ICON.stop : ICON.mic}</button>` : '';
     el.querySelector('.find-panel').innerHTML = `
@@ -127,10 +181,9 @@ export function createFind(stage, { el }) {
           <p class="ask-q">${esc(ask.q)}</p>
           ${tab.asks.length > 1 ? `<button type="button" class="icon-btn" aria-label="換一題" title="換一題" data-ask-next>${ICON.shuffle}</button>` : ''}
         </div>
-        ${chips.length ? `<div class="chips" aria-label="${esc(tab.name)}的紀錄">${chips.map((c) => `<button type="button" class="chip ${c.kind}" data-insert="${esc(c.text)}">${esc(c.text)}</button>`).join('')}</div>` : ''}
       </div>
       <form class="say${rec.on ? ' live' : ''}" data-form="find">${mic}
-        <textarea name="text" rows="1" placeholder="像…" aria-label="${esc(ask.q)}"${rec.on ? ' readonly' : ''}></textarea>
+        <textarea name="text" rows="1" aria-label="${esc(ask.q)}"${rec.on ? ' readonly' : ''}></textarea>
         <button type="submit" class="icon-btn solid" aria-label="加入" title="加入">${ICON.enter}</button>
       </form>
       ${project.finds.length ? `<ul class="finds">${project.finds.map((f) => `
@@ -190,13 +243,6 @@ export function createFind(stage, { el }) {
       view.focus(askOf(tabOf(open)).uids);
       return;
     }
-    if (d.insert) {
-      const ta = el.querySelector('.say textarea');
-      if (rec.on) return;
-      ta.setRangeText(d.insert, ta.selectionStart ?? ta.value.length, ta.selectionEnd ?? ta.value.length, 'end');
-      ta.focus({ preventScroll: true });
-      return;
-    }
     if (d.del) {
       project.finds = project.finds.filter((f) => f.id !== d.del);
       store.save();
@@ -231,11 +277,12 @@ export function createFind(stage, { el }) {
       el.innerHTML = '<div class="find-tabs" role="radiogroup" aria-label="發現"></div><section class="panel find-panel"></section>';
       // 先把場景擺好，疊放的高度才會寫回場景資料，再認看點
       view.enter(project.scene);
-      buildTabs();
+      const ctx = buildTabs();
       renderPanel();
       layout();
       renderTabs();
       view.focus(null, true);
+      void askAI(ctx);
       el.addEventListener('submit', onSubmit);
       el.addEventListener('keydown', onKey);
       el.addEventListener('click', onClick);

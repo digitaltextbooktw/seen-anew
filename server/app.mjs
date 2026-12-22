@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, sep, extname } from 'node:path';
 import { Ledger, ApiError } from './ledger.mjs';
 import { openaiNotes, validateNotesInput, validateSentences } from './notes.mjs';
+import { openaiFind, validateFindInput, validateQuestions } from './find.mjs';
 
 const ROOT = fileURLToPath(new URL('../site_v2/', import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
@@ -37,7 +38,7 @@ export function canAutoLogin(config, req) {
     !Object.keys(req.headers).some(h => h === 'forwarded' || h === 'x-real-ip' || h.startsWith('x-forwarded-'));
 }
 
-export async function createApp(config, { notesProvider = openaiNotes, clock = Date.now } = {}) {
+export async function createApp(config, { notesProvider = openaiNotes, findProvider = openaiFind, clock = Date.now } = {}) {
   const ledger = new Ledger(config.dbPath);
   let running = 0; // 正在等 AI 回覆的整理數
   const staticRoot = await realpath(ROOT);
@@ -114,8 +115,27 @@ export async function createApp(config, { notesProvider = openaiNotes, clock = D
       if (url.pathname === '/api/session' && req.method === 'DELETE') {
         ledger.logout(id); res.setHeader('Set-Cookie', cookie('', 0)); send(res, 200, { ok: true }); return;
       }
-      if (url.pathname !== '/api/notes' || req.method !== 'POST') throw new ApiError(404, 'not_found');
+      if (!['/api/notes', '/api/find'].includes(url.pathname) || req.method !== 'POST') throw new ApiError(404, 'not_found');
       if (!config.enabled) throw new ApiError(503, 'unavailable');
+      if (url.pathname === '/api/find') {
+        // 發現步驟出題：進這一步、場景或觀察有變才呼叫一次
+        ledger.limit(`find-minute:${id}`, 6, 60000, now);
+        ledger.limit(`find-day:${id}`, 80, 86400000, now);
+        ledger.limit('find-class-day', 1500, 86400000, now);
+        const input = validateFindInput(await jsonBody(req));
+        if (!input) throw new ApiError(400, 'invalid_input');
+        if (running >= 20) throw new ApiError(429, 'busy');
+        ledger.charge(monthTaipei(now), config.notesCost, config.monthlyCap);
+        running++;
+        try {
+          let questions;
+          try { questions = validateQuestions(await findProvider(input, config), input); }
+          catch { questions = null; }
+          if (!questions) throw new ApiError(503, 'unavailable');
+          send(res, 200, questions);
+        } finally { running--; }
+        return;
+      }
       // 一題一次呼叫：一個學生一分鐘答不到 20 題，一節課全班約數百次
       ledger.limit(`notes-minute:${id}`, 20, 60000, now);
       ledger.limit(`notes-day:${id}`, 300, 86400000, now);

@@ -86,16 +86,21 @@ const schema = {
   },
 };
 
-export async function openaiNotes(input, config, fetchImpl = fetch) {
+export function openaiNotes(input, config, fetchImpl = fetch) {
+  return openaiJson({ instructions: instructions(input), input: { asset: input.asset, text: input.text }, schema, name: 'observation_notes' }, config, fetchImpl);
+}
+
+/** 呼叫一次模型，拿回照 schema 的 JSON。notes 和 find 共用；回應太大、沒完成、形狀不對都當失敗 */
+export async function openaiJson({ instructions: system, input, schema: format, name }, config, fetchImpl = fetch) {
   const response = await fetchImpl('https://api.openai.com/v1/responses', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
     body: JSON.stringify({
       model: config.model, store: false, max_output_tokens: 1500,
       reasoning: { effort: 'low' },
-      instructions: instructions(input),
-      input: [{ role: 'user', content: JSON.stringify({ asset: input.asset, text: input.text }) }],
-      text: { format: { type: 'json_schema', name: 'observation_notes', strict: true, schema } },
+      instructions: system,
+      input: [{ role: 'user', content: JSON.stringify(input) }],
+      text: { format: { type: 'json_schema', name, strict: true, schema: format } },
     }),
   });
   if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error('provider_unavailable'); }
