@@ -61,6 +61,7 @@ export function createLesson(stage, { el }) {
   let grab = null;        // 拖勺子：{ dx, dy }
   let heating = false;
   let stir = null;        // 攪動：{ a }
+  let turn = null;        // 按著棉花糖：{ x, moved }，沒拖動就放開算咬一口
   let stickAngle = 0.6;
   let shown = null;       // 畫面下方目前顯示的是哪一段
   let mine = false;       // 聯想：false 看作者的，true 換自己想
@@ -198,8 +199,8 @@ export function createLesson(stage, { el }) {
   function cmpHTML(k, done) {
     const o = OBSERVE[k];
     const next = done
-      ? '<a class="btn solid" href="#/lesson/link">聯想</a><button type="button" class="btn" data-remake>再做一支</button>'
-      : `<button type="button" class="btn solid" data-ack="${k}">下一步</button>`;
+      ? `<button type="button" class="btn sq" data-remake aria-label="再一次" title="再一次">${ICON.again}</button><a class="btn solid sq" href="#/lesson/link" aria-label="下一步" title="下一步">${ICON.next}</a>`
+      : `<button type="button" class="btn solid sq" data-ack="${k}" aria-label="下一步" title="下一步">${ICON.next}</button>`;
     return `
       <dl class="ls-cmp">
         <div><dt>我</dt><dd>${esc(o.thing)}　${esc(answer.obs[k])}</dd></div>
@@ -228,7 +229,7 @@ export function createLesson(stage, { el }) {
             <li class="ls-who">作者</li>
             ${author}
           </ul>
-          <div class="ls-next"><button type="button" class="btn solid" data-mine>下一步</button></div>
+          <div class="ls-next"><button type="button" class="btn solid sq" data-mine aria-label="下一步" title="下一步">${ICON.next}</button></div>
         </section>`;
     }
     return `
@@ -380,19 +381,23 @@ export function createLesson(stage, { el }) {
   }
   /** 棉花糖拿到上方之後才能咬 */
   const canBite = () => can('bite') && lift >= 1;
-  function bite() {
+  /** 棉花糖做好拿在上方，可以按著轉來看（咬之前、咬之後、聯想時都行） */
+  const candyUp = () => step === 'link' || lift >= 1;
+  /** ev 是點在棉花糖上的那一下，咬痕出現在點的位置；鍵盤操作沒有 ev，咬預設位置 */
+  function bite(ev) {
     if (!canBite()) return;
+    if (ev) {
+      stage.raycaster.setFromCamera(stage.ndc(ev), stage.camera);
+      machine.biteAt(stage.raycaster);
+    } else machine.biteAt(null);
     prog.bite = 1;
     syncObserve();
   }
 
   function cDown(ev) {
-    if (canBite() && hitCandy(ev)) {
-      bite();
-      cursor(ev);
-      return;
-    }
-    if (can('pour') && !pouring && hitSpoon(ev)) {
+    if (candyUp() && hitCandy(ev)) {
+      turn = { x: ev.clientX, moved: false };
+    } else if (can('pour') && !pouring && hitSpoon(ev)) {
       const h = screenToHolder(ev.clientX, ev.clientY);
       grab = { dx: hand.position.x - h.x, dy: hand.position.y - h.y };
     } else if (can('heat') && hitHead(ev)) {
@@ -416,11 +421,25 @@ export function createLesson(stage, { el }) {
       stickAngle = a;
       prog.collect = Math.min(1, prog.collect + Math.abs(d) / (Math.PI * 2 * LAPS));
       if (prog.collect >= 1) { stir = null; syncObserve(); }
+    } else if (turn) {
+      const dx = ev.clientX - turn.x;
+      if (turn.moved) {
+        machine.turnCandy(dx / (pxPerUnit() * 0.5));
+        turn.x = ev.clientX;
+      } else if (Math.abs(dx) > 5) {
+        turn.moved = true;
+        turn.x = ev.clientX;
+      }
     }
     cursor(ev);
   }
 
-  function cUp() {
+  function cUp(ev) {
+    if (turn) {
+      // 按一下沒拖動：咬一口
+      if (!turn.moved && ev && ev.type === 'pointerup') bite(ev);
+      turn = null;
+    }
     if (grab) {
       grab = null;
       // 勺子放到加熱頭上方就倒糖，放在別處就回到原位
@@ -434,14 +453,15 @@ export function createLesson(stage, { el }) {
 
   function cursor(ev) {
     let c = '';
-    if (grab || stir) c = 'grabbing';
+    if (grab || stir || (turn && turn.moved)) c = 'grabbing';
     else if (can('pour') && !pouring && hitSpoon(ev)) c = 'grab';
     else if (can('heat') && hitHead(ev)) c = 'pointer';
     else if (can('collect') && inBowl(ev)) c = 'grab';
     else if (canBite() && hitCandy(ev)) c = 'pointer';
+    else if (candyUp() && hitCandy(ev)) c = 'grab';
     stage.canvas.style.cursor = c;
   }
-  const cHover = (ev) => { if (!grab && !stir) cursor(ev); };
+  const cHover = (ev) => { if (!grab && !stir && !turn) cursor(ev); };
 
   /* ---------- 繞圈的提示環 ---------- */
 
@@ -487,7 +507,7 @@ export function createLesson(stage, { el }) {
     const p = link ? 'done' : phase();
     // 要操作的地方一閃一閃：倒糖、加熱時是加熱頭，收集時是木棒，咬一口時是棉花糖
     const how = link ? null : ui().how;
-    const busy = heating || stir || auto || pouring;
+    const busy = heating || stir || auto || pouring || turn;
     const part = { pour: 'spinner', heat: 'spinner', collect: 'stick', bite: 'candy' }[how] || null;
     machine.setHighlight(busy || (how === 'bite' && lift < 1) ? null : part);
     const active = heating || auto === 'heat' ? 'heat' : p === 'spin' ? 'spin' : stir || auto === 'collect' ? 'collect' : null;
@@ -496,7 +516,9 @@ export function createLesson(stage, { el }) {
       lift: link ? 1 : lift,
       active,
       stickAngle: link ? null : stickAngle,
-      stickReady: p === 'collect',
+      // 木棒等說完糖絲怎麼動、看過作者的句子，要開始繞圈時才出現
+      stickReady: how === 'collect',
+      candyHeld: !!turn,
     });
 
     // 勺子：等著被拿時輕輕上下浮動，放開沒倒糖就飄回原位
@@ -523,7 +545,7 @@ export function createLesson(stage, { el }) {
       const first = !holder.visible;
       step = LESSON_STEPS.some((s) => s.id === next) ? next : 'observe';
       mine = false;
-      grab = null; heating = false; stir = null; auto = null;
+      grab = null; heating = false; stir = null; auto = null; turn = null;
       if (step !== 'observe' && pouring) { prog.pour = 1; pouring = false; }
       if (first) {
         stage.resetLook();

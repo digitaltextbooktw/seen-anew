@@ -49,7 +49,7 @@ const bumps = (x, y, z) =>
  */
 function makeCandy() {
   const candy = new THREE.Group();
-  const geo = new THREE.SphereGeometry(0.42, 56, 40);
+  const geo = new THREE.SphereGeometry(0.42, 76, 54); // 面夠細，小口的齒痕才清楚
   const pos = geo.attributes.position;
   const d = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
@@ -90,12 +90,22 @@ function makeCandy() {
    * 棉花糖拿起來時整支翻過來，所以這裡的方向是翻過來之前的（y、z 相反）。
    */
   const BITE_DIR = new THREE.Vector3(0.82, -0.3, -0.48).normalize();
-  const SIDE = new THREE.Vector3(0, 1, 0).cross(BITE_DIR).normalize();
-  const ALONG = BITE_DIR.clone().cross(SIDE).normalize();
-  const cuts = [-1, 0, 1].map((s) => ({
-    c: BITE_DIR.clone().multiplyScalar(0.5).addScaledVector(ALONG, s * 0.16),
-    r: s ? 0.19 : 0.23,
-  }));
+  const DEFAULT_AT = BITE_DIR.clone().multiplyScalar(0.5);
+  /** 以 at（雲朵表面外一點點）為中心，上下排三顆小球 */
+  function makeCuts(at) {
+    const dir = at.clone().normalize();
+    const side = new THREE.Vector3(0, 1, 0).cross(dir);
+    if (side.length() < 0.2) side.set(1, 0, 0).cross(dir);
+    side.normalize();
+    const along = dir.clone().cross(side).normalize();
+    return [-1, 0, 1].map((s) => ({
+      c: at.clone().addScaledVector(along, s * 0.115),
+      r: s ? 0.135 : 0.165,
+    }));
+  }
+  let cuts = makeCuts(DEFAULT_AT);
+  /** 下一口咬在哪裡：at 是雲朵自己座標裡的位置，不給就用預設的右上側 */
+  const aimBite = (at) => { cuts = makeCuts(at || DEFAULT_AT); };
   let bitten = false;
   function setBitten(on) {
     if (on === bitten) return;
@@ -119,7 +129,7 @@ function makeCandy() {
     wisps.visible = !on;
   }
 
-  return { candy, bodyMat, setBitten };
+  return { candy, body, bodyMat, setBitten, aimBite };
 }
 
 export function createMachine() {
@@ -233,9 +243,12 @@ export function createMachine() {
   const stick = new THREE.Group();
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 1.5, 6), m.stick);
   rod.position.y = 0.75;
-  const { candy, bodyMat: candyMat, setBitten } = makeCandy();
+  const { candy, body: candyBody, bodyMat: candyMat, setBitten, aimBite } = makeCandy();
   stick.add(rod, candy);
   let chomp = 1; // 咬下去那一下的縮放，0→1
+  let facing = 0; // 剛咬下去：停一下的剩餘秒數
+  let aimed = false;  // 這一口咬在學生點的地方
+  let toFront = false; // 沒指定位置的一口，要把缺口轉到正面
   stick.visible = false;
   group.add(stick);
 
@@ -264,7 +277,7 @@ export function createMachine() {
   const _e = new THREE.Euler();
 
   function update(dt, t, st) {
-    const { pour = 0, heat = 0, spin = 0, collect = 0, lift = 0, bite = 0, active = null, stickAngle = null, stickReady = false } = st;
+    const { pour = 0, heat = 0, spin = 0, collect = 0, lift = 0, bite = 0, active = null, stickAngle = null, stickReady = false, candyHeld = false } = st;
 
     /* 部位亮起來：目標部位一明一暗；加熱時加熱頭泛紅 */
     const pulse = 0.5 + 0.5 * Math.sin(t * 6);
@@ -347,17 +360,21 @@ export function createMachine() {
       stick.position.set(Math.cos(a) * r, lerp(0.95, 2.55, L), Math.sin(a) * r);
       stick.rotation.set(L * Math.PI, 0, (1 - L) * 0.22 * Math.cos(a));
       stick.rotation.x += (1 - L) * 0.22 * -Math.sin(a);
-      /* 咬一口：缺口轉到正面停住，咬下去時整朵縮一下再彈回來 */
+      /* 咬一口：缺口轉到正面，咬下去時整朵縮一下再彈回來 */
       const bit = bite >= 1;
-      if (bit && candy.userData.bitten !== true) chomp = 0;
+      if (bit && candy.userData.bitten !== true) { chomp = 0; facing = aimed ? 1.2 : 1.6; toFront = !aimed; }
       candy.userData.bitten = bit;
       setBitten(bit);
       chomp = Math.min(1, chomp + dt / 0.35);
       const squash = 1 - 0.1 * Math.sin(chomp * Math.PI);
       candy.scale.setScalar((0.18 + 0.82 * Math.pow(clamp01(collect), 0.7)) * (1 + 0.2 * L) * squash);
       candy.visible = collect > 0;
-      if (bit) candy.rotation.y = lerp(candy.rotation.y, Math.round(candy.rotation.y / TAU) * TAU, Math.min(dt * 5, 1));
-      else if (L >= 1) candy.rotation.y += dt * 0.4;
+      // 手按著時由學生轉，放開後繼續自己慢慢轉；剛咬下去先把缺口帶到正面停一下，再接著轉
+      if (candyHeld) facing = 0;
+      else if (facing > 0) {
+        facing -= dt;
+        if (toFront) candy.rotation.y = lerp(candy.rotation.y, Math.round(candy.rotation.y / TAU) * TAU, Math.min(dt * 5, 1));
+      } else if (L >= 1) candy.rotation.y += dt * 0.4;
     }
   }
 
@@ -369,6 +386,29 @@ export function createMachine() {
     candyWorld() {
       group.updateMatrixWorld(true);
       return candy.children[0].getWorldPosition(_c);
+    },
+    /**
+     * 咬在點到的地方：射線打到雲朵就咬那一點，擦邊沒打到就咬最靠近的那一側。
+     * 不給射線（鍵盤操作）就咬預設位置，再轉到正面。
+     */
+    biteAt(raycaster) {
+      aimed = !!raycaster;
+      if (!raycaster) { aimBite(null); return; }
+      group.updateMatrixWorld(true);
+      const hit = raycaster.intersectObject(candyBody, false)[0];
+      let at;
+      if (hit) {
+        at = candyBody.worldToLocal(hit.point.clone());
+        at.addScaledVector(at.clone().normalize(), 0.06);
+      } else {
+        const near = raycaster.ray.closestPointToPoint(candyBody.getWorldPosition(_c), new THREE.Vector3());
+        at = candyBody.worldToLocal(near).normalize().multiplyScalar(0.5);
+      }
+      aimBite(at);
+    },
+    /** 拖曳轉動棉花糖：d 是弧度，正值讓正面往右轉（木棒拿起來時是翻過來的，所以取負） */
+    turnCandy(d) {
+      candy.rotation.y -= d;
     },
     setHighlight(key) { highlight = key && PARTS[key] ? key : null; },
     get highlight() { return highlight; },

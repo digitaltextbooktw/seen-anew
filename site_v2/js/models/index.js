@@ -34,7 +34,7 @@ const UP = Math.PI / 2;
  * hands：有手，可以拿東西、可以擺四肢
  */
 export const ASSETS = [
-  { id: 'flower', name: '花朵（向日葵）', cat: 'outdoor', size: 1.1, build: sunflower, grip: { at: [0.008, 0.4, 0] }, previewYaw: 0.25 },
+  { id: 'flower', name: '向日葵', cat: 'outdoor', size: 1.1, build: sunflower, grip: { at: [0.008, 0.4, 0] }, previewYaw: 0.25 },
   { id: 'grass', name: '草', cat: 'outdoor', size: 0.65, build: grass },
   { id: 'milk', name: '牛奶', cat: 'food', size: 0.6, build: milkCarton, grip: { at: [0, 0.42, 0] } },
   { id: 'taiwan', name: '臺灣', cat: 'outdoor', size: 2.2, build: taiwan, previewYaw: 0.15 },
