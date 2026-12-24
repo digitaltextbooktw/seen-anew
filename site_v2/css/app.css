@@ -131,6 +131,7 @@ body[data-mode="works"] #stage { visibility: hidden; }
 #top > * { pointer-events: auto; }
 
 body[data-mode="scene"] #top,
+body[data-mode="find"] #top,
 body[data-mode="write"] #top,
 body[data-mode="works"] #top { background: var(--ground); }
 
@@ -192,6 +193,7 @@ body[data-mode="works"] #top { background: var(--ground); }
   pointer-events: none;
 }
 body[data-mode="scene"] #steps,
+body[data-mode="find"] #steps,
 body[data-mode="write"] #steps { background: var(--ground); }
 
 #steps a {
@@ -746,6 +748,62 @@ body[data-mode="works"] #ui-works {
 .count { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
 .write-foot .full { margin-left: auto; font-weight: 700; }
 .write-foot .full + .btn { margin: 0 8px; }
+
+/* ---------- 發現 ---------- */
+
+/* 場景是活的，鋪滿整個畫面；右邊一塊白色面板，--free 是面板左緣（find.js 量出來的） */
+#ui-find { display: none; }
+body[data-mode="find"] #ui-find { display: block; }
+
+.find-panel { background: var(--ground); padding-left: 32px; box-shadow: -1px 0 0 var(--tone-2); }
+.find-body.fresh { animation: find-in .36s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes find-in { from { opacity: 0; transform: translateY(10px); } }
+.find-panel .prompt { margin-bottom: 20px; }
+.find-panel .ask-q { font-size: 24px; line-height: 1.5; }
+.finds li.tidying .find-text { color: var(--muted); animation: tidying 1.4s ease-in-out infinite; }
+
+/* 場景下方的選單：整個畫面｜各個物件。黑色底塊滑到選中的那一格 */
+.find-tabs {
+  position: fixed;
+  z-index: 10;
+  left: calc(var(--free, 58vw) / 2);
+  bottom: calc(var(--free-bottom, var(--bottom)) + 16px);
+  transform: translateX(-50%);
+  display: flex;
+  max-width: calc(var(--free, 58vw) - 32px);
+  padding: 4px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, .12);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.find-tabs i { position: absolute; top: 4px; left: 0; height: 44px; border-radius: 22px; background: var(--ink); transition: transform .34s cubic-bezier(.3, .8, .3, 1), width .34s cubic-bezier(.3, .8, .3, 1); }
+.find-tabs button { position: relative; flex: none; height: 44px; padding: 0 20px; border-radius: 22px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: color .2s, background-color .12s; }
+.find-tabs button:hover { background: rgba(0, 0, 0, .06); }
+.find-tabs button[aria-checked="true"] { color: #fff; background: none; }
+/* 從物件的眼睛看出去的那一頁：名稱前面有一個眼睛 */
+.find-tabs button.eye { display: inline-flex; align-items: center; gap: 6px; padding-left: 16px; }
+.find-tabs button.eye svg { flex: none; }
+
+.finds { margin: 20px 0 0; padding: 0; list-style: none; }
+.finds li { display: flex; align-items: center; gap: 4px; border-left: 3px solid var(--tone-2); transition: border-color .2s; }
+.finds li.here { border-left-color: var(--ink); }
+.finds li + li { margin-top: 6px; }
+.find-text { flex: 1; min-width: 0; min-height: 44px; padding: 6px 14px; text-align: left; line-height: 1.6; cursor: pointer; transition: background-color .12s; }
+.find-text:hover { background: var(--tone); }
+.find-text { cursor: text; }
+.find-edit { flex: 1; min-width: 0; }
+.find-edit input { width: 100%; min-height: 44px; padding: 6px 14px; border: 0; border-radius: 0; background: var(--ground); box-shadow: inset 0 0 0 1.5px var(--ink); line-height: 1.6; font-size: var(--fs-body); }
+.find-edit input:focus-visible { outline: none; }
+/* 寫作頁：擺完後說的新比喻用灰底，跟白底的觀察紀錄分開 */
+.chip.find { background: var(--tone); }
+.chip.find:hover { background: var(--tone-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .find-body.fresh { animation: none; }
+  .find-tabs i { transition: none; }
+}
 
 /* ---------- 作品 ---------- */
 

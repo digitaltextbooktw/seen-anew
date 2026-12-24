@@ -42,6 +42,20 @@ export async function logout() {
   csrf = null; apiState.signedIn = false;
 }
 
+/** 發現步驟請 AI 出題：{ objects, facts, said } → { all: [問句], objects: [{ id, questions }] } */
+export async function findQuestions(input) {
+  const data = await request('find', { method: 'POST', body: input });
+  if (!Array.isArray(data.all) || !Array.isArray(data.objects)) throw new Error('unavailable');
+  return data;
+}
+
+/** 發現步驟修語音的字：{ asset, texts: [幾句話] } → [修好的幾句]，句數一樣 */
+export async function fixSpoken(input) {
+  const data = await request('fix', { method: 'POST', body: input });
+  if (!Array.isArray(data.texts) || data.texts.length !== input.texts.length) throw new Error('unavailable');
+  return data.texts;
+}
+
 /** 回答交給 AI 整理：{ asset, item: 'shape/color', text, fix } → [{ text, item }] */
 export async function tidyNotes(input) {
   const data = await request('notes', { method: 'POST', body: input });
