@@ -1,35 +1,36 @@
 /**
  * 「像什麼」零件：學生說某個物件像什麼時，在原本的物件上接幾個預先做好的零件（輪子、眼睛、翅膀……）。
- * AI 只挑零件、數量、顏色、大小；位置一律由這裡從物件的外形算出來，所以 AI 不用、也不能寫座標。
+ * AI 只挑零件、數量、顏色、大小；位置由這裡算：
  *
- * 座標約定（加零件前會把物件轉成這個方向）：+x 是頭／前方，±z 是兩側，+y 是上方。
- * 橫躺的物件（最長的水平邊明顯比高度長）把最長的水平邊轉到 x；直立的物件把原本的正面（+z）轉到 +x。
+ * 1. 從接點（anchors.js：臉、頭頂、尾端、底部、兩側）出發，在旁邊打線找到真正的表面。
+ * 2. 每個零件都做成「接合端在原點、往 +Y 長出去」，貼上去時把 +Y 對準表面朝外的方向，再稍微插進去。
+ *    零件自己的 +Z 對著表面上的「往上」方向（頂面、底面改對著「往前」），所以耳朵、嘴巴不會轉歪。
+ * 3. 打線沒碰到表面的那一個就不接，寧可少一個也不要浮在半空中。
+ * 4. 會改變外形的零件（屋頂）先接，後面的零件（煙囪）接在新的外形上。
  */
 import * as THREE from 'three';
 import { G, box, cyl, ball, cone, torus, tube, extrude, put, rod } from './kit.js';
 import { LIKENESS_PARTS, LIKENESS_SIZES } from './likeness-parts.js';
+import { computeAnchors, solidMeshes, cast } from './anchors.js';
 
 export { LIKENESS_PARTS, LIKENESS_PART_IDS, LIKENESS_SIZES } from './likeness-parts.js';
 
 const PI = Math.PI;
-
+const SHAPERS = ['roof']; // 會改變外形、要先接的零件
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const _ray = new THREE.Raycaster();
 
-/** 物件身上最常見的顏色（面積最大的材質），零件沒有指定顏色時拿來配色 */
+/** 物件身上面積最大的顏色，零件沒有指定顏色時拿來配色 */
 function bodyColor(root) {
   const area = new Map();
   root.traverse((o) => {
     if (!o.isMesh || !o.material?.color) return;
     const b = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
-    const a = b.x * b.y + b.y * b.z + b.x * b.z;
     const key = '#' + o.material.color.getHexString();
-    area.set(key, (area.get(key) || 0) + a);
+    area.set(key, (area.get(key) || 0) + b.x * b.y + b.y * b.z + b.x * b.z);
   });
   return [...area].sort((a, b) => b[1] - a[1])[0]?.[0] || '#cccccc';
 }
 
-/** 顏色調深或調淺，配色用 */
 function shade(hex, amount) {
   const c = new THREE.Color(hex);
   const hsl = {}; c.getHSL(hsl);
@@ -37,273 +38,307 @@ function shade(hex, amount) {
   return '#' + c.getHexString();
 }
 
+const _mat = new THREE.Matrix4();
+
+/** 零件的 +Y 對準 n、+Z 對準 ref 在表面上的投影，原點放在 p 往內 embed 的地方 */
+function place(obj, p, n, ref, fallbackRef, embed = 0) {
+  const y = n.clone().normalize();
+  let z = ref.clone().addScaledVector(y, -ref.dot(y));
+  if (z.lengthSq() < 1e-4) z = fallbackRef.clone().addScaledVector(y, -fallbackRef.dot(y));
+  z.normalize();
+  const x = new THREE.Vector3().crossVectors(y, z);
+  _mat.makeBasis(x, y, z);
+  obj.quaternion.setFromRotationMatrix(_mat);
+  obj.position.copy(p).addScaledVector(y, -embed);
+  return obj;
+}
+
+/** 在 -1 到 1 之間均勻取 n 個位置 */
+const spread = (n) => (n === 1 ? [0] : Array.from({ length: n }, (_, i) => -1 + (2 * i) / (n - 1)));
+
 /**
  * 在 model（buildAsset 的結果：最長邊 1、底部在 y=0）上接零件。
  * recipe：{ parts: [{ id, count, color, size }] }；認不得的零件直接略過。
+ * ground：false 時不把整組抬到地面上（接點檢查頁要保持原本的座標）
+ * 回傳 { placed: 接上的件數, dropped: 打線沒碰到表面而略過的件數 }
  */
-export function addLikeness(model, recipe) {
-  const parts = (recipe?.parts || []).filter((p) => LIKENESS_PARTS[p.id]);
-  if (!parts.length) return model;
+export function addLikeness(model, recipe, { ground = true } = {}) {
+  const parts = (recipe?.parts || []).filter((p) => LIKENESS_PARTS[p.id])
+    .sort((a, b) => SHAPERS.includes(b.id) - SHAPERS.includes(a.id));
+  const report = { placed: 0, dropped: 0 };
+  if (!parts.length) return report;
 
-  // 先把本體轉到約定的方向，零件全部加在 frame 裡
-  const body = G();
-  [...model.children].forEach((o) => body.add(o));
-  body.updateMatrixWorld(true);
-  const raw = new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3());
-  const lying = Math.max(raw.x, raw.z) >= raw.y * 1.3;
-  // 本體外觀不動：本體轉一個角度、外層轉回來，零件就落在約定的方向上
-  const turn = !lying || raw.z > raw.x ? PI / 2 : 0;
-  body.rotation.y = turn;
-  const frame = G();
-  frame.rotation.y = -turn;
-  frame.add(body);
-  model.add(frame);
-  frame.updateMatrixWorld(true);
-
-  const meshes = [];
-  body.traverse((o) => { if (o.isMesh) meshes.push(o); });
-  const b = new THREE.Box3().setFromObject(body);
-  const size = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
-  const L = size.x, H = size.y, W = size.z;
-  const base = bodyColor(body);
+  const { assetId, pose } = model.userData;
+  const A = computeAnchors(model, assetId, pose);
+  const { F, U, S } = A.frame;
+  const { f: hf, s: hs, h: H } = A.half;
+  const minY = A.box.min.y;
+  const meshes = solidMeshes(model);
+  const base = bodyColor(model);
   const dark = shade(base, -0.25);
-
-  /** 從 from 往 dir 打一條線，回傳碰到本體的第一個點；沒碰到就回傳 fallback */
-  const hit = (from, dir, fallback) => {
-    _ray.set(new THREE.Vector3(...from), new THREE.Vector3(...dir).normalize());
-    const h = _ray.intersectObjects(meshes, false)[0];
-    return h ? h.point.clone() : new THREE.Vector3(...fallback);
-  };
-  /** 正面（+x）在高度 y、側向 z 的表面點 */
-  const front = (y, z) => hit([b.max.x + 1, y, z], [-1, 0, 0], [b.max.x, y, z]);
-  const back = (y, z) => hit([b.min.x - 1, y, z], [1, 0, 0], [b.min.x, y, z]);
-  /** 頂面在 (x, z) 的表面點；碰到的點太低（例如杯子裡的液面）就改用外框頂端 */
-  const top = (x, z) => {
-    const p = hit([x, b.max.y + 1, z], [0, -1, 0], [x, b.max.y, z]);
-    if (p.y < b.max.y - H * 0.15) p.y = b.max.y;
-    return p;
-  };
-  const headX = lying ? c.x + L * 0.28 : c.x;
-
   const out = G();
   out.userData.likeness = true;
-  const add = (...items) => items.forEach((o) => out.add(o));
+  model.add(out);
+
+  // 每個接點在表面上的兩個切線方向，打線時沿著它們偏移
+  const tangents = { face: [S, U], back: [S, U], top: [F, S], bottom: [F, S], left: [F, U], right: [F, U] };
+  const outward = { face: F, back: F.clone().negate(), top: U, bottom: U.clone().negate(), right: S, left: S.clone().negate() };
+  /** 接點 k 沿切線偏移 (a, b) 之後，往物件打線找表面；沒碰到回傳 null */
+  const surf = (k, a = 0, b = 0) => {
+    const anchor = A.anchors[k], [t1, t2] = tangents[k], o = outward[k];
+    const from = anchor.p.clone().addScaledVector(t1, a).addScaledVector(t2, b).addScaledVector(o, 2);
+    return cast(meshes, from, o.clone().negate());
+  };
+  /** 兩側、正面在高度 y 打線；沒碰到就往接點的高度移，再試幾次 */
+  const surfAtY = (k, a, y) => {
+    for (let i = 0; i < 4; i++) {
+      const yy = y + (A.anchors[k].p.y - y) * (i / 3);
+      const h = surf(k, a, yy - A.anchors[k].p.y);
+      if (h) return h;
+    }
+    return null;
+  };
+  const stick = (obj, hit, n, ref, embed) => {
+    if (!hit) { report.dropped++; return false; }
+    out.add(place(obj, hit.p, n, ref, F, embed));
+    report.placed++;
+    return true;
+  };
+  const blend = (a, b, t) => a.clone().multiplyScalar(1 - t).addScaledVector(b, t).normalize();
+  const sideways = (side) => S.clone().multiplyScalar(side);
 
   for (const part of parts) {
     const def = LIKENESS_PARTS[part.id];
     const k = LIKENESS_SIZES[part.size] || 1;
-    const color = /^#[0-9a-f]{6}$/i.test(part.color || '') ? part.color : (def.color || dark);
+    const picked = /^#[0-9a-f]{6}$/i.test(part.color || '') ? part.color : '';
+    const color = picked || def.color || dark;
+    const tint = picked || base; // 身體延伸出來的部位（耳朵、尾巴）預設跟身體同色
     const n = def.count ? (def.count.includes(part.count) ? part.count : def.count[Math.floor(def.count.length / 2)]) : 1;
 
     switch (part.id) {
       case 'wheels': {
-        const r = clamp(Math.min(H * 0.32, L * 0.17), 0.06, 0.2) * k;
-        const per = n / 2;
-        const xs = per === 1 ? [0] : Array.from({ length: per }, (_, i) => c.x - L * 0.32 + (L * 0.64 * i) / (per - 1));
-        for (const x of xs) for (const side of [-1, 1]) {
-          const z = c.z + side * (W / 2 + r * 0.18), y = b.min.y + r * 0.3;
-          add(put(cyl(r, r, r * 0.5, color, 14), x, y, z, PI / 2),
-            put(cyl(r * 0.45, r * 0.45, r * 0.54, '#c9d1d6', 8), x, y, z, PI / 2));
+        const r = clamp(Math.min(H * 0.32, hf * 0.34), 0.06, 0.2) * k;
+        for (const f of spread(n / 2)) for (const side of ['left', 'right']) {
+          const g = G();
+          g.add(put(cyl(r, r, r * 0.5, color, 14), 0, r * 0.25, 0), put(cyl(r * 0.45, r * 0.45, r * 0.54, '#c9d1d6', 8), 0, r * 0.27, 0));
+          stick(g, surfAtY(side, f * hf * 0.62, minY + r * 0.3), outward[side], U, r * 0.04);
         }
         break;
       }
       case 'headlights': {
-        const s = clamp(Math.min(H, W) * 0.22, 0.045, 0.11) * k;
+        const s = clamp(Math.min(H, hs * 2) * 0.22, 0.045, 0.11) * k;
         for (const side of [-1, 1]) {
-          const p = front(b.min.y + H * 0.35, c.z + side * W * 0.3);
-          add(put(box(s * 0.4, s, s * 1.3, color), p.x + s * 0.1, p.y, p.z));
+          const g = G(); g.add(put(box(s * 1.3, s * 0.4, s, color), 0, s * 0.15, 0));
+          stick(g, surfAtY('face', side * hs * 0.55, minY + H * 0.35), F, U, 0);
         }
         break;
       }
       case 'windows': {
-        const w = (L * 0.7) / n, h = H * 0.3 * k;
-        for (let i = 0; i < n; i++) {
-          const x = c.x - L * 0.35 + w * (i + 0.5);
-          for (const side of [-1, 1]) add(put(box(w * 0.8, h, 0.012, color, 0.004), x, b.min.y + H * 0.66, c.z + side * (W / 2 + 0.004)));
+        const w = (hf * 1.4) / n, h = H * 0.28 * k;
+        for (const f of spread(n)) for (const side of ['left', 'right']) {
+          const g = G(); g.add(put(box(w * 0.8, 0.014, h, color, 0.004), 0, 0.004, 0));
+          stick(g, surfAtY(side, f * (hf * 0.7 - w / 2), minY + H * 0.66), outward[side], U, 0);
         }
         break;
       }
       case 'eyes': {
-        const e = clamp(Math.min(H, W) * 0.2, 0.045, 0.11) * k;
-        const gap = Math.min(W * 0.22, e * 2.4);
+        const e = clamp(Math.min(H, hs * 2) * 0.2, 0.045, 0.11) * k;
+        const gap = Math.min(hs * 0.45, e * 1.25);
         for (const side of [-1, 1]) {
-          const p = front(b.min.y + H * 0.66, c.z + side * gap);
-          add(put(ball(e, color, 1), p.x + e * 0.3, p.y, p.z, 0, 0, 0, 0.7, 1, 1),
-            put(ball(e * 0.55, '#26292d', 1), p.x + e * 0.75, p.y, p.z, 0, 0, 0, 0.6, 1, 1));
+          const hit = surf('face', side * gap, e * 0.6);
+          const g = G();
+          g.add(put(ball(e, color, 1), 0, e * 0.55, 0, 0, 0, 0, 1, 0.7, 1), put(ball(e * 0.55, '#26292d', 1), 0, e * 0.95, 0, 0, 0, 0, 1, 0.6, 1));
+          stick(g, hit, hit ? blend(hit.n, F, 0.5) : F, U, e * 0.15);
         }
         break;
       }
       case 'mouth': {
-        const r = clamp(Math.min(H, W) * 0.17, 0.04, 0.1) * k;
-        const p = front(b.min.y + H * 0.45, c.z);
-        add(put(torus(r, r * 0.2, color, 6, 12, PI), p.x + r * 0.1, p.y + r * 0.2, p.z, 0, PI / 2, PI));
+        const r = clamp(Math.min(H, hs * 2) * 0.13, 0.03, 0.08) * k;
+        const hit = surf('face', 0, -r * 0.9);
+        const g = G();
+        // 弧線躺在表面上，開口朝上
+        g.add(put(torus(r, r * 0.22, color, 6, 12, PI), 0, r * 0.12, r * 0.4, -PI / 2, 0, 0));
+        stick(g, hit, hit ? blend(hit.n, F, 0.5) : F, U, 0);
         break;
       }
       case 'roundEars':
       case 'pointyEars': {
-        const e = clamp(Math.min(H, W) * 0.32, 0.07, 0.18) * k;
-        const ec = part.color && color !== def.color ? color : base;
+        const e = clamp(Math.min(H, hs * 2) * 0.32, 0.07, 0.18) * k;
         for (const side of [-1, 1]) {
-          const p = top(headX, c.z + side * Math.min(W * 0.3, e * 1.8));
+          const g = G();
           if (part.id === 'roundEars') {
-            add(put(ball(e, ec, 1), p.x, p.y + e * 0.55, p.z, 0, 0, 0, 0.45, 1, 1),
-              put(ball(e * 0.6, shade(ec, 0.2), 1), p.x + e * 0.18, p.y + e * 0.55, p.z, 0, 0, 0, 0.35, 1, 1));
+            g.add(put(ball(e, tint, 1), 0, e * 0.7, 0, 0, 0, 0, 1, 1, 0.45), put(ball(e * 0.6, shade(tint, 0.2), 1), 0, e * 0.75, e * 0.2, 0, 0, 0, 1, 1, 0.35));
           } else {
-            add(put(cone(e * 0.75, e * 1.7, ec, 4), p.x, p.y + e * 0.7, p.z, 0, PI / 4, side * 0.25));
+            g.add(put(cone(e * 0.7, e * 1.7, tint, 4), 0, e * 0.75, 0, 0, PI / 4, 0, 1, 1, 0.55));
           }
+          stick(g, surf('top', 0, side * Math.min(hs * 0.6, e * 1.1)), blend(U, sideways(side), 0.25), F, e * 0.15);
         }
         break;
       }
       case 'horns': {
-        const e = clamp(Math.min(H, W) * 0.3, 0.06, 0.16) * k;
+        const e = clamp(Math.min(H, hs * 2) * 0.3, 0.06, 0.16) * k;
         for (const side of [-1, 1]) {
-          const p = top(headX, c.z + side * Math.min(W * 0.28, e * 1.6));
-          add(put(cone(e * 0.4, e * 1.8, color, 8), p.x, p.y + e * 0.75, p.z, 0, 0, 0).rotateX(side * 0.45));
+          const g = G(); g.add(put(cone(e * 0.4, e * 1.8, color, 8), 0, e * 0.8, 0));
+          stick(g, surf('top', 0, side * Math.min(hs * 0.55, e * 1.1)), blend(U, sideways(side), 0.35), F, e * 0.1);
         }
         break;
       }
       case 'antenna': {
-        const len = clamp(H * 0.5, 0.1, 0.25) * k;
+        const len = clamp(H * 0.5, 0.12, 0.26) * k;
         for (const side of [-1, 1]) {
-          const p = top(headX, c.z + side * Math.min(W * 0.2, 0.08));
-          const end = [p.x + len * 0.25, p.y + len, p.z + side * len * 0.4];
-          add(rod([p.x, p.y - 0.01, p.z], end, len * 0.04, color), put(ball(len * 0.12, '#f4c542', 1), ...end));
+          const g = G(); const end = [0, len, len * 0.2];
+          g.add(rod([0, -0.01, 0], end, len * 0.045, color), put(ball(len * 0.12, '#f4c542', 1), ...end));
+          stick(g, surf('top', 0, side * Math.min(hs * 0.35, 0.07)), blend(U, sideways(side), 0.35), F, 0);
         }
         break;
       }
       case 'legs': {
-        const len = clamp(H * 0.5, 0.08, 0.28) * k, r = clamp(Math.min(L, W) * 0.06, 0.018, 0.05) * k;
-        const lc = part.color && color !== def.color ? color : dark;
-        const spots = n === 2 ? [[0, -0.22], [0, 0.22]] : [[-0.3, -0.28], [-0.3, 0.28], [0.3, -0.28], [0.3, 0.28]];
-        for (const [fx, fz] of spots) {
-          const x = c.x + L * fx, z = c.z + W * fz, topY = b.min.y + H * 0.12;
-          add(put(cyl(r, r * 0.9, len + H * 0.12, lc, 8), x, topY - (len + H * 0.12) / 2, z),
-            put(box(r * 2.6, r * 1.1, r * 2.2, shade(lc, -0.15)), x + r * 0.4, topY - len - H * 0.12 + r * 0.5, z));
+        const len = clamp(H * 0.5, 0.08, 0.28) * k, r = clamp(Math.min(hf, hs) * 0.12, 0.018, 0.05) * k;
+        const lc = picked || dark;
+        const spots = n === 2 ? [[0, -0.45], [0, 0.45]] : [[-0.6, -0.55], [-0.6, 0.55], [0.6, -0.55], [0.6, 0.55]];
+        for (const [ff, ss] of spots) {
+          const hit = surf('bottom', ff * hf, ss * hs);
+          // 腳一律垂直往下，長度要能碰到地面（例如棉花糖的棍子比身體低）
+          const l = hit ? Math.max(len, hit.p.y - minY + len * 0.35) : len;
+          const g = G();
+          g.add(put(cyl(r * 0.9, r, l, lc, 8), 0, l / 2, 0), put(box(r * 2.2, r * 1.1, r * 2.6, shade(lc, -0.15)), 0, l - r * 0.5, r * 0.4));
+          stick(g, hit, U.clone().negate(), F, r);
         }
         break;
       }
       case 'arms': {
         const len = clamp(H * 0.6, 0.15, 0.35) * k, r = clamp(len * 0.1, 0.02, 0.035);
-        const ac = part.color && color !== def.color ? color : dark;
-        for (const side of [-1, 1]) {
-          const z0 = c.z + side * (W / 2 - r), y0 = b.min.y + H * 0.55;
-          const end = [c.x + len * 0.25, y0 - len * 0.6, z0 + side * len * 0.75];
-          add(rod([c.x, y0, z0], end, r, ac), put(ball(r * 2, ac, 1), ...end));
+        const ac = picked || dark;
+        for (const side of ['left', 'right']) {
+          const g = G(); const end = [0, len * 0.75, -len * 0.55];
+          g.add(rod([0, -r, 0], end, r, ac), put(ball(r * 2, ac, 1), ...end));
+          stick(g, surfAtY(side, 0, minY + H * 0.55), outward[side], U, r);
         }
         break;
       }
       case 'tail': {
-        const len = clamp(Math.max(L, H) * 0.35, 0.12, 0.35) * k;
-        const tc = part.color && color !== def.color ? color : base;
-        const p = back(b.min.y + H * 0.5, c.z);
-        add(tube([[p.x + 0.01, p.y, p.z], [p.x - len * 0.45, p.y + len * 0.2, p.z], [p.x - len * 0.6, p.y + len * 0.7, p.z], [p.x - len * 0.4, p.y + len, p.z]], clamp(len * 0.07, 0.012, 0.03), tc));
+        const len = clamp(Math.max(hf * 2, H) * 0.35, 0.12, 0.35) * k;
+        const g = G();
+        g.add(tube([[0, -0.01, 0], [0, len * 0.45, len * 0.2], [0, len * 0.6, len * 0.7], [0, len * 0.4, len]], clamp(len * 0.07, 0.012, 0.03), tint));
+        stick(g, surf('back', 0, H * 0.05), F.clone().negate(), U, 0);
         break;
       }
       case 'wings': {
-        const s = clamp(Math.max(L, H) * 0.65, 0.28, 0.55) * k;
-        for (const side of [-1, 1]) {
-          // 扁的橢圓當翅膀：從身體兩側往外、往上張開，前緣稍微往前
-          const z = c.z + side * (W / 2 + s * 0.35);
-          add(put(ball(s * 0.5, color, 1), c.x - L * 0.05, b.min.y + H * 0.72 + s * 0.2, z, side * -1.0, 0, 0.25, 0.9, 0.18, 1.1));
-          add(put(ball(s * 0.33, shade(color, -0.08), 1), c.x - L * 0.18, b.min.y + H * 0.62 + s * 0.1, z - side * s * 0.05, side * -0.8, 0, 0.5, 0.8, 0.15, 1));
+        const s = clamp(Math.max(hf * 2, H) * 0.6, 0.26, 0.5) * k;
+        for (const side of ['left', 'right']) {
+          const g = G(), tilt = G();
+          tilt.add(put(ball(s * 0.5, color, 1), 0, s * 0.5, 0, 0, 0, 0, 1.1, 1, 0.18),
+            put(ball(s * 0.33, shade(color, -0.08), 1), -s * 0.18, s * 0.36, -s * 0.06, 0, 0, 0, 1, 1, 0.15));
+          tilt.rotation.x = 0.7; // 往上張開
+          g.add(tilt);
+          stick(g, surfAtY(side, 0, minY + H * 0.68), outward[side], U, s * 0.05);
         }
         break;
       }
       case 'fins': {
-        const s = clamp(Math.max(H, W) * 0.8, 0.18, 0.4) * k;
-        const fc = part.color && color !== def.color ? color : shade(base, -0.12);
-        const p = back(c.y, c.z);
-        for (const side of [-1, 1]) add(put(cone(s * 0.35, s, fc, 4), p.x - s * 0.35, p.y + side * s * 0.3, p.z, 0, 0, PI / 2 + side * 0.6, 1, 1, 0.3));
-        const t = top(c.x, c.z);
-        add(put(cone(s * 0.4, s * 0.7, fc, 4), t.x - s * 0.1, t.y + s * 0.22, t.z, 0, 0, 0.35, 1, 1, 0.25));
+        const s = clamp(Math.max(H, hs * 2) * 0.8, 0.18, 0.4) * k;
+        const fc = picked || shade(base, -0.12);
+        const tail = G();
+        for (const side of [-1, 1]) tail.add(put(cone(s * 0.35, s, fc, 4), 0, s * 0.45, side * s * 0.28, side * 0.6, 0, 0, 0.3, 1, 1));
+        stick(tail, surf('back', 0, 0), F.clone().negate(), U, s * 0.08);
+        const dorsal = G();
+        dorsal.add(put(cone(s * 0.4, s * 0.7, fc, 4), 0, s * 0.3, 0, -0.35, 0, 0, 0.25, 1, 1));
+        stick(dorsal, surf('top', 0, 0), U, F, s * 0.05);
         break;
       }
       case 'propeller': {
-        const s = clamp(L * 0.55, 0.2, 0.5) * k;
-        const t = top(c.x, c.z);
-        add(put(cyl(0.015, 0.015, s * 0.22, '#5a6168', 6), t.x, t.y + s * 0.11, t.z),
-          put(box(s, 0.012, s * 0.1, color, 0.004), t.x, t.y + s * 0.23, t.z, 0, 0.4, 0),
-          put(box(s, 0.012, s * 0.1, color, 0.004), t.x, t.y + s * 0.23, t.z, 0, 0.4 + PI / 2, 0));
+        const s = clamp(hf * 1.1, 0.2, 0.5) * k;
+        const g = G();
+        g.add(put(cyl(0.015, 0.015, s * 0.24, '#5a6168', 6), 0, s * 0.12, 0),
+          put(box(s, 0.012, s * 0.1, color, 0.004), 0, s * 0.24, 0, 0, 0.4, 0),
+          put(box(s, 0.012, s * 0.1, color, 0.004), 0, s * 0.24, 0, 0, 0.4 + PI / 2, 0));
+        stick(g, surf('top', 0, 0), U, F, 0.005);
         break;
       }
       case 'flame': {
         // 橫躺的往後噴，直立的（火箭）往下噴
-        const s = clamp(Math.min(lying ? H : L, W) * 1.1, 0.15, 0.35) * k;
-        if (lying) {
-          const p = back(c.y, c.z);
-          add(put(cone(s * 0.45, s * 1.3, color, 8), p.x - s * 0.6, p.y, p.z, 0, 0, PI / 2),
-            put(cone(s * 0.25, s * 0.8, '#fbd764', 8), p.x - s * 0.35, p.y, p.z, 0, 0, PI / 2));
-        } else {
-          const p = hit([c.x, b.min.y - 1, c.z], [0, 1, 0], [c.x, b.min.y, c.z]);
-          add(put(cone(s * 0.45, s * 1.3, color, 8), p.x, p.y - s * 0.6, p.z, PI),
-            put(cone(s * 0.25, s * 0.8, '#fbd764', 8), p.x, p.y - s * 0.35, p.z, PI));
-        }
+        const s = clamp(Math.min(A.lying ? H : hf * 2, hs * 2) * 1.1, 0.15, 0.35) * k;
+        const g = G();
+        g.add(put(cone(s * 0.45, s * 1.3, color, 8), 0, s * 0.6, 0), put(cone(s * 0.25, s * 0.8, '#fbd764', 8), 0, s * 0.35, 0));
+        if (A.lying) stick(g, surf('back', 0, 0), F.clone().negate(), U, s * 0.05);
+        else stick(g, surf('bottom', 0, 0), U.clone().negate(), F, s * 0.05);
         break;
       }
       case 'sail': {
-        const h = clamp(L * 0.7, 0.25, 0.7) * k;
-        const t = top(c.x, c.z);
-        add(put(cyl(0.012, 0.012, h, '#8a6a4a', 6), t.x, t.y + h / 2, t.z));
-        add(put(extrude([[0, 0], [h * 0.55, 0], [0, h * 0.85]], 0.01, color), t.x + 0.015, t.y + h * 0.12, t.z));
+        const h = clamp(hf * 1.4, 0.25, 0.7) * k;
+        const g = G();
+        g.add(put(cyl(0.012, 0.012, h, '#8a6a4a', 6), 0, h / 2, 0));
+        // 帆面在「往上」和「往前」構成的平面上
+        g.add(put(extrude([[0, 0], [h * 0.55, 0], [0, h * 0.85]], 0.01, color), 0, h * 0.12, 0.015, 0, -PI / 2, 0));
+        stick(g, surf('top', 0, 0), U, F, 0.01);
         break;
       }
       case 'leaves': {
-        const s = clamp(Math.max(L, H) * 0.22, 0.06, 0.16) * k;
-        const t = top(c.x, c.z);
-        add(put(cyl(0.012, 0.016, s * 0.6, '#7a5a3a', 6), t.x, t.y + s * 0.25, t.z));
-        for (const side of [-1, 1]) add(put(ball(s * 0.5, color, 1), t.x, t.y + s * 0.5, t.z + side * s * 0.45, side * 0.6, 0, 0, 0.35, 0.3, 1));
+        const s = clamp(Math.max(hf * 2, H) * 0.22, 0.06, 0.16) * k;
+        const g = G();
+        g.add(put(cyl(0.012, 0.016, s * 0.6, '#7a5a3a', 6), 0, s * 0.3, 0));
+        for (const side of [-1, 1]) g.add(put(ball(s * 0.5, color, 1), side * s * 0.45, s * 0.55, 0, 0, 0, -side * 0.6, 1, 0.3, 0.35));
+        stick(g, surf('top', 0, 0), U, F, 0.01);
         break;
       }
       case 'chimney': {
-        const s = clamp(Math.min(H, L) * 0.3, 0.06, 0.16) * k;
-        const t = top(c.x - L * 0.25, c.z - W * 0.2);
-        add(put(box(s * 0.6, s * 1.2, s * 0.6, color), t.x, t.y + s * 0.45, t.z));
-        [0, 1, 2].forEach((i) => add(put(ball(s * (0.25 + i * 0.08), '#e7e9ec', 1), t.x - i * s * 0.2, t.y + s * (1.3 + i * 0.4), t.z)));
+        const s = clamp(Math.min(H, hf * 2) * 0.3, 0.06, 0.16) * k;
+        const g = G();
+        g.add(put(box(s * 0.6, s * 1.4, s * 0.6, color), 0, s * 0.5, 0));
+        [0, 1, 2].forEach((i) => g.add(put(ball(s * (0.25 + i * 0.08), '#e7e9ec', 1), 0, s * (1.45 + i * 0.4), -i * s * 0.2)));
+        stick(g, surf('top', -hf * 0.45, -hs * 0.4), U, F, s * 0.3);
         break;
       }
       case 'roof': {
-        const h = clamp(Math.min(W, L) * 0.5, 0.12, 0.4) * k, over = W * 0.08;
-        const r = extrude([[-W / 2 - over, 0], [W / 2 + over, 0], [0, h]], L * 1.08, color);
-        add(put(r, c.x, b.max.y - 0.005, c.z, 0, PI / 2, 0));
+        const h = clamp(Math.min(hs, hf) * 1.0, 0.12, 0.4) * k, over = hs * 0.16;
+        const r = extrude([[-hs - over, 0], [hs + over, 0], [0, h]], hf * 2.16, color);
+        r.position.set(A.center.x, A.box.max.y - 0.005, A.center.z);
+        r.rotation.y = Math.atan2(F.x, F.z);
+        out.add(r); report.placed++;
+        r.updateMatrixWorld(true);
+        meshes.push(r); // 後面的零件接在屋頂上
         break;
       }
       case 'spikes': {
-        const s = clamp(Math.min(H, W) * 0.22, 0.04, 0.1) * k;
-        const sc = part.color && color !== def.color ? color : shade(base, -0.18);
-        const count = Math.max(3, Math.round(L / (s * 1.4)));
-        for (let i = 0; i < count; i++) {
-          const x = c.x - L * 0.4 + (L * 0.8 * i) / Math.max(1, count - 1);
-          const t = top(x, c.z);
-          add(put(cone(s * 0.45, s * 1.2, sc, 5), t.x, t.y + s * 0.45, t.z));
+        const s = clamp(Math.min(H, hs * 2) * 0.22, 0.04, 0.1) * k;
+        const sc = picked || shade(base, -0.18);
+        const count = Math.max(3, Math.round((hf * 1.6) / (s * 1.4)));
+        for (const f of spread(count)) {
+          const g = G(); g.add(put(cone(s * 0.45, s * 1.2, sc, 5), 0, s * 0.5, 0));
+          stick(g, surf('top', f * hf * 0.8, 0), U, F, s * 0.1);
         }
         break;
       }
       case 'petals': {
-        const R = Math.max(H, W) * 0.52, s = clamp(R * 0.55, 0.08, 0.3) * k;
+        // 一圈花瓣在物件後面，從身體邊緣往外長
+        const R = Math.max(H / 2, hs) * 0.85, s = clamp(R * 0.6, 0.08, 0.3) * k;
+        const mid = A.center.clone().setY(minY + H / 2).addScaledVector(F, -hf * 0.3);
         for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * PI * 2;
-          add(put(ball(s, color, 1), c.x - L * 0.1, c.y + Math.sin(a) * (R + s * 0.3), c.z + Math.cos(a) * (R + s * 0.3), a, 0, 0, 0.25, 1, 0.6));
+          const a = (i / 8) * PI * 2, dir = S.clone().multiplyScalar(Math.cos(a)).addScaledVector(U, Math.sin(a));
+          const g = G(); g.add(put(ball(s, color, 1), 0, s * 0.9, 0, 0, 0, 0, 0.6, 1, 0.25));
+          out.add(place(g, mid.clone().addScaledVector(dir, R * 0.85), dir, F, U, 0));
         }
+        report.placed++;
         break;
       }
       case 'tentacles': {
-        const len = clamp(H * 0.8, 0.15, 0.45) * k, r = clamp(Math.min(L, W) * 0.045, 0.012, 0.03);
-        const tc = part.color && color !== def.color ? color : base;
-        const R = Math.min(L, W) * 0.32;
+        const len = clamp(H * 0.8, 0.15, 0.45) * k, r = clamp(Math.min(hf, hs) * 0.09, 0.012, 0.03);
         for (let i = 0; i < n; i++) {
-          const a = (i / n) * PI * 2, x = c.x + Math.cos(a) * R, z = c.z + Math.sin(a) * R, y = b.min.y + H * 0.08;
-          const dx = Math.cos(a) * len * 0.25, dz = Math.sin(a) * len * 0.25;
-          add(tube([[x, y, z], [x + dx, y - len * 0.35, z + dz], [x + dx * 0.4, y - len * 0.7, z + dz * 0.4], [x + dx * 1.2, y - len, z + dz * 1.2]], r, tc));
+          const a = (i / n) * PI * 2;
+          const hit = surf('bottom', Math.cos(a) * hf * 0.55, Math.sin(a) * hs * 0.55);
+          const l = hit ? Math.max(len, hit.p.y - minY + len * 0.3) : len;
+          const g = G();
+          g.add(tube([[0, -0.01, 0], [l * 0.1, l * 0.35, 0], [-l * 0.05, l * 0.7, 0], [l * 0.12, l, 0]], r, tint));
+          stick(g, hit, U.clone().negate(), S.clone().multiplyScalar(Math.cos(a)).addScaledVector(F, -Math.sin(a)), r * 0.5);
         }
         break;
       }
     }
   }
-  frame.add(out);
 
   // 輪子、腳、觸手會伸到地面以下：整組往上抬，讓最低點落在地上
-  frame.updateMatrixWorld(true);
-  const all = new THREE.Box3().setFromObject(frame);
-  if (all.min.y < 0) frame.position.y -= all.min.y;
-  return model;
+  model.updateMatrixWorld(true);
+  const all = new THREE.Box3().setFromObject(model);
+  if (ground && all.min.y < -1e-4) model.children.forEach((o) => { o.position.y -= all.min.y; });
+  return report;
 }

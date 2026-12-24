@@ -15,8 +15,8 @@ dir.position.set(-4, 8, 6);
 scene.add(new THREE.HemisphereLight(0xffffff, 0xdcdcdc, 2.4), dir);
 
 /** 物件加上零件後拍一張：整組縮到畫面裡，從右前方往下看 */
-function shot(id, recipe) {
-  const model = buildAsset(id);
+function shot(id, recipe, pose) {
+  const model = buildAsset(id, pose);
   addLikeness(model, recipe);
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
@@ -57,7 +57,7 @@ try {
   for (const r of results) {
     const skip = r.result?.kind !== 'parts';
     const parts = (r.result?.parts || []).map((p) => LIKENESS_PARTS[p.id]?.label + (p.count ? `×${p.count}` : '')).join('、');
-    cell('ai', shot(r.asset, skip ? { parts: [] } : r.result), `${name(r.asset)}：${r.text}`, skip ? `不生成（${r.result?.kind || r.error}）` : `${r.result.target}｜${parts}`, skip);
+    cell('ai', shot(r.asset, skip ? { parts: [] } : r.result, r.pose), `${name(r.asset)}${r.pose ? '（' + r.pose + '）' : ''}：${r.text}`, skip ? `不生成（${r.result?.kind || r.error}）` : `${r.result.target}｜${parts}`, skip);
   }
 } catch { /* 還沒跑 AI 就只顯示零件 */ }
 document.body.dataset.ready = '1';

@@ -250,6 +250,29 @@
     }
   },
   {
+    "asset": "book",
+    "text": "書像一隻蝴蝶",
+    "result": {
+      "kind": "parts",
+      "target": "蝴蝶",
+      "parts": [
+        {
+          "id": "wings",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "antenna",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    },
+    "pose": "open"
+  },
+  {
     "asset": "sponge",
     "text": "菜瓜布像一塊蛋糕",
     "result": {
