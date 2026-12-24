@@ -949,7 +949,7 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
 }
 .ls-bottom { display: flex; flex-direction: column; align-items: center; gap: 14px; pointer-events: auto; }
 .ls-bottom.in { animation: cap-in .4s ease-out both; }
-.ls-how { font-size: 19px; color: var(--muted); }
+.ls-how { margin-bottom: 44px; font-size: 19px; color: var(--muted); }
 .ls-q { font-size: 22px; font-weight: 700; }
 .ls-pick { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
 .ls-pick .chip { min-height: 44px; padding: 0 16px; font-size: 17px; }
@@ -965,6 +965,9 @@ a.piece:hover .piece-title, a.piece:focus-visible .piece-title { opacity: 1; }
 .ls-cmp dd.ls-cap { line-height: 2.4; margin-bottom: -0.45em; } /* 抵掉最後一行多出的下方行距，跟「作者」對齊 */
 .ls-next { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .lesson .ls-next { justify-content: flex-start; }
+/* 只有圖示的按鈕（再一次、下一步）才是正方形 */
+.ls-next .btn.sq { width: 44px; height: 44px; padding: 0; }
+.ls-bottom .ls-next { margin-top: 10px; }
 
 /* 鍵盤用的操作鈕：平常藏起來，tab 到才出現 */
 .sr-act { position: fixed; top: calc(var(--top) + 8px); left: 50%; transform: translateX(-50%); padding: 8px 16px; background: var(--ink); color: #fff; clip-path: inset(50%); pointer-events: auto; }
