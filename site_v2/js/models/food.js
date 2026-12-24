@@ -43,27 +43,6 @@ export function baguette() {
   return g;
 }
 
-export function onigiri() {
-  const g = G();
-  // 圓角三角形：三個角各走一段圓弧，連成一條輪廓
-  const R = 0.34;
-  const r = 0.2;
-  const pts = [];
-  for (let i = 0; i < 3; i++) {
-    const a = PI / 2 + (i * PI * 2) / 3;
-    for (let j = 0; j <= 6; j++) {
-      const t = a - PI / 3 + (j / 6) * ((PI * 2) / 3);
-      pts.push([Math.cos(a) * R + Math.cos(t) * r, Math.sin(a) * R + Math.sin(t) * r]);
-    }
-  }
-  const bottom = R / 2 + r;
-  add(g,
-    put(extrude(pts, 0.26, '#fbfbf7', 0.06), 0, bottom, 0),
-    put(box(0.36, 0.3, 0.42, '#2c3a2e'), 0, 0.14, 0),
-  );
-  return g;
-}
-
 export function cottonCandy() {
   const g = G();
   add(g,
