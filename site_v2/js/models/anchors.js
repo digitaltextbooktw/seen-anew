@@ -95,18 +95,22 @@ export function computeAnchors(model, id, pose) {
   // 頭頂：橫躺的物件偏向頭那一端；正中間打不到（例如甜甜圈的洞）就往旁邊找
   const topF = lying ? [hf * 0.45, hf * 0.25, 0, hf * 0.6] : [0, hf * 0.3, -hf * 0.3, hf * 0.5];
   anchors.top = probe(U.clone().negate(), topF.flatMap((f) => [at(f, 0, box.max.y), at(f, hs * 0.3, box.max.y)]));
-  anchors.bottom = probe(U.clone(), [0, hf * 0.3, -hf * 0.3].flatMap((f) => [at(f, 0, box.min.y), at(f, hs * 0.3, box.min.y)]));
-  anchors.right = probe(S.clone().negate(), ys([0.55, 0.45, 0.7, 0.3]).flatMap((y) => [at(0, 0, y), at(hf * 0.3, 0, y)]));
-  anchors.left = probe(S.clone(), ys([0.55, 0.45, 0.7, 0.3]).flatMap((y) => [at(0, 0, y), at(hf * 0.3, 0, y)]));
-  // 外側朝向用標準方向（表面的法線可能歪向一邊），零件比較整齊
-  const out = { face: F, back: F.clone().negate(), top: U, bottom: U.clone().negate(), right: S, left: S.clone().negate() };
-  // 打線都沒碰到（又細又斜的東西）：改用最靠那個方向的頂點
   const verts = [];
   const v = new THREE.Vector3();
   for (const m of meshes) {
     const pos = m.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) verts.push(v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).clone());
   }
+  // 底部的中心看「最下面那一段」的範圍，不看整個外框：玉米的葉子、杯子的把手會讓外框偏一邊
+  const low = new THREE.Box3();
+  for (const p of verts) if (p.y <= box.min.y + H * 0.1) low.expandByPoint(p);
+  const lc = low.getCenter(new THREE.Vector3()).setY(box.min.y);
+  anchors.bottom = probe(U.clone(), [lc, ...[0, hf * 0.3, -hf * 0.3].flatMap((f) => [at(f, 0, box.min.y), at(f, hs * 0.3, box.min.y)])]);
+  anchors.right = probe(S.clone().negate(), ys([0.55, 0.45, 0.7, 0.3]).flatMap((y) => [at(0, 0, y), at(hf * 0.3, 0, y)]));
+  anchors.left = probe(S.clone(), ys([0.55, 0.45, 0.7, 0.3]).flatMap((y) => [at(0, 0, y), at(hf * 0.3, 0, y)]));
+  // 外側朝向用標準方向（表面的法線可能歪向一邊），零件比較整齊
+  const out = { face: F, back: F.clone().negate(), top: U, bottom: U.clone().negate(), right: S, left: S.clone().negate() };
+  // 打線都沒碰到（又細又斜的東西）：改用最靠那個方向的頂點
   for (const k of ANCHOR_NAMES) {
     if (anchors[k] || !verts.length) continue;
     let best = verts[0];
