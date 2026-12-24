@@ -265,13 +265,18 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
         break;
       }
       case 'wings': {
-        const s = clamp(Math.max(hf * 2, H) * 0.6, 0.26, 0.5) * k;
+        const s = clamp(Math.max(hf * 2, H) * 0.6, 0.26, 0.5) * k * (P.wingScale ?? 1);
         for (const side of ['left', 'right']) {
           const g = art.wing(s, color, shade(color, -0.08));
           if (P.wings === 'back') {
             // 站著的人：翅膀從背後長出來，往兩邊張開
             const sgn = side === 'left' ? -1 : 1;
             stick(g, surfAtY('back', sgn * hs * 0.25, minY + H * (P.bodyY ?? 0.68)), blend(F.clone().negate(), sideways(sgn), 0.65), U, s * 0.05);
+          } else if (P.wingAt) {
+            // 動物：翅膀接在肩胛，位置是照每個模型、每個姿勢標的（離外框中心往前多少、多高）
+            const o = outward[side];
+            const from = A.box.getCenter(new THREE.Vector3()).addScaledVector(F, P.wingAt.f).setY(minY + H * P.wingAt.y).addScaledVector(o, 2);
+            stick(g, cast(meshes, from, o.clone().negate()), blend(o, U, 0.25), U, s * 0.06);
           } else stick(g, surfAtY(side, 0, minY + H * (P.bodyY ?? 0.68)), outward[side], U, s * 0.05);
         }
         break;

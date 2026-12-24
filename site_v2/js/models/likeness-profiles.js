@@ -17,6 +17,8 @@
  *          耳朵、角、觸角、眼睛照這個放；沒寫就用整個物件的頂面和正面。
  *   faceY  眼睛的高度（0 到 1），預設 0.62。
  *   bodyY  翅膀、手的高度（0 到 1），預設翅膀 0.68、手 0.55。
+ *   wingAt 動物的翅膀接在哪裡 { f: 離外框中心往前多少（最長邊是 1）, y: 高度（0 到 1） }，照模型逐一標的。
+ *   wingScale 翅膀的大小倍率。
  *   wings  'back' 表示翅膀從背後長出來（站著的人）。
  */
 const X = [1, 0, 0], Z = [0, 0, 1];
@@ -86,16 +88,16 @@ export const PROFILES = {
   lamp: { front: Z, has: '燈罩', only: [...FACE, 'arms', 'wings'], faceY: 0.8 },
 
   // 動物、人：本身就有臉和四肢，只加牠沒有的
-  cat: { front: X, has: CREATURE, only: ['wings', 'horns', 'spikes'] },
-  'cat:walk': { head: { f: 0.52, y: 0.76, w: 0.26 } },
-  'cat:sit': { head: { f: 0.42, y: 0.76, w: 0.28 } },
-  'cat:loaf': { head: { f: 0.5, y: 0.7, w: 0.26 } },
-  dog: { front: X, has: CREATURE, only: ['wings', 'horns', 'spikes'] },
-  'dog:walk': { head: { f: 0.42, y: 0.78, w: 0.28 } },
-  'dog:sit': { head: { f: 0.4, y: 0.8, w: 0.28 } },
-  rabbit: { front: X, has: CREATURE + '（長耳朵）', only: ['wings'] },
+  cat: { front: X, has: CREATURE, only: ['wings', 'horns', 'spikes'], wingScale: 0.75 },
+  'cat:walk': { head: { f: 0.52, y: 0.76, w: 0.26 }, wingAt: { f: 0.05, y: 0.52 } },
+  'cat:sit': { head: { f: 0.42, y: 0.76, w: 0.28 }, wingAt: { f: -0.05, y: 0.4 } },
+  'cat:loaf': { head: { f: 0.5, y: 0.7, w: 0.26 }, wingAt: { f: -0.02, y: 0.5 } },
+  dog: { front: X, has: CREATURE, only: ['wings', 'horns', 'spikes'], wingScale: 0.75 },
+  'dog:walk': { head: { f: 0.42, y: 0.78, w: 0.28 }, wingAt: { f: -0.05, y: 0.55 } },
+  'dog:sit': { head: { f: 0.4, y: 0.8, w: 0.28 }, wingAt: { f: -0.11, y: 0.45 } },
+  rabbit: { front: X, has: CREATURE + '（長耳朵）', only: ['wings'], wingAt: { f: -0.09, y: 0.42 }, wingScale: 0.75 },
   bird: { front: X, has: '眼睛、嘴巴、翅膀、腳、尾巴', only: ['horns'], head: { f: 0.52, y: 0.9, w: 0.2 } },
-  fish: { front: X, has: '眼睛、嘴巴、魚鰭、魚尾', only: ['wings', 'legs', 'horns'], head: { f: 0.6, y: 0.62, w: 0.17 } },
+  fish: { front: X, has: '眼睛、嘴巴、魚鰭、魚尾', only: ['wings', 'legs', 'horns'], head: { f: 0.6, y: 0.62, w: 0.17 }, wingAt: { f: 0.075, y: 0.5 }, wingScale: 0.75 },
   person: { front: Z, has: '眼睛、嘴巴、頭髮、手、腳', only: ['wings', 'horns', 'roundEars', 'pointyEars', 'antenna', 'tail'], wings: 'back' },
   kid: { front: Z, has: '眼睛、嘴巴、頭髮、手、腳', only: ['wings', 'horns', 'roundEars', 'pointyEars', 'antenna', 'tail'], wings: 'back' },
 
