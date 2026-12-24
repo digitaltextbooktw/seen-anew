@@ -18,7 +18,7 @@
  *   faceY  眼睛的高度（0 到 1），預設 0.62。
  *   bodyY  翅膀、手的高度（0 到 1），預設翅膀 0.68、手 0.55。
  *   wingAt 動物的翅膀接在哪裡 { f: 離外框中心往前多少（最長邊是 1）, y: 高度（0 到 1） }，照模型逐一標的。
- *   wingScale 翅膀的大小倍率。
+ *   wingScale、tailScale 翅膀、尾巴的大小倍率。
  *   wings  'back' 表示翅膀從背後長出來（站著的人）。
  */
 const X = [1, 0, 0], Z = [0, 0, 1];
@@ -98,8 +98,8 @@ export const PROFILES = {
   rabbit: { front: X, has: CREATURE + '（長耳朵）', only: ['wings'], wingAt: { f: -0.09, y: 0.42 }, wingScale: 0.75 },
   bird: { front: X, has: '眼睛、嘴巴、翅膀、腳、尾巴', only: ['horns'], head: { f: 0.52, y: 0.9, w: 0.2 } },
   fish: { front: X, has: '眼睛、嘴巴、魚鰭、魚尾', only: ['wings', 'legs', 'horns'], head: { f: 0.6, y: 0.62, w: 0.17 }, wingAt: { f: 0.075, y: 0.5 }, wingScale: 0.75 },
-  person: { front: Z, has: '眼睛、嘴巴、頭髮、手、腳', only: ['wings', 'horns', 'roundEars', 'pointyEars', 'antenna', 'tail'], wings: 'back' },
-  kid: { front: Z, has: '眼睛、嘴巴、頭髮、手、腳', only: ['wings', 'horns', 'roundEars', 'pointyEars', 'antenna', 'tail'], wings: 'back' },
+  person: { front: Z, has: '眼睛、嘴巴、頭髮、手、腳', only: ['wings', 'horns', 'roundEars', 'pointyEars', 'antenna', 'tail'], wings: 'back', wingScale: 0.8, tailScale: 0.6 },
+  kid: { front: Z, has: '眼睛、嘴巴、頭髮、手、腳', only: ['wings', 'horns', 'roundEars', 'pointyEars', 'antenna', 'tail'], wings: 'back', wingScale: 0.8, tailScale: 0.6 },
 
   // 戶外
   flower: { front: Z, has: '花瓣、莖、葉子', only: FACE, faceY: 0.8 },

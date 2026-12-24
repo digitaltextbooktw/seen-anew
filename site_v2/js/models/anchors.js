@@ -39,7 +39,8 @@ export function cast(meshes, from, dir) {
   _n.applyMatrix3(_m).normalize();
   // 雙面材質從背面打到時法線朝內，翻過來
   if (_n.dot(dir) > 0) _n.negate();
-  return { p: h.point.clone(), n: _n.clone() };
+  // color：碰到的那一塊的顏色，從身體長出來的零件（尾巴、耳朵）拿來配色
+  return { p: h.point.clone(), n: _n.clone(), color: h.object.material?.color ? '#' + h.object.material.color.getHexString() : null };
 }
 
 /** 依 front 算出這組物件的三個方向：前 F、上 U、側 S（右手邊） */

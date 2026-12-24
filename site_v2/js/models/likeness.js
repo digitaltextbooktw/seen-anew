@@ -218,8 +218,11 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
       case 'pointyEars': {
         const e = clamp(headW * 0.32, 0.04, 0.18) * k;
         for (const side of [-1, 1]) {
-          const g = part.id === 'roundEars' ? art.roundEar(e, tint, shade(tint, 0.2)) : art.pointyEar(e, tint, shade(tint, 0.2));
-          stick(g, topHit(side * Math.min(head ? head.w * 0.32 : hs * 0.6, e * 1.1)), blend(U, sideways(side), 0.25), F, e * 0.15);
+          // 沒指定顏色時，跟接上去的那一塊同色（頭髮、毛皮、吐司邊）
+          const hit = topHit(side * Math.min(head ? head.w * 0.32 : hs * 0.6, e * 1.1));
+          const ec = picked || hit?.color || tint;
+          const g = part.id === 'roundEars' ? art.roundEar(e, ec, shade(ec, 0.2)) : art.pointyEar(e, ec, shade(ec, 0.2));
+          stick(g, hit, blend(U, sideways(side), 0.25), F, e * 0.15);
         }
         break;
       }
@@ -260,8 +263,16 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
         break;
       }
       case 'tail': {
-        const len = clamp(Math.max(hf * 2, H) * 0.35, 0.12, 0.35) * k;
-        stick(art.tail(len, tint), surf('back', 0, H * 0.05), F.clone().negate(), U, 0);
+        const len = clamp(Math.max(hf * 2, H) * 0.35, 0.12, 0.35) * k * (P.tailScale ?? 1);
+        const joints = model.children[0]?.userData?.joints;
+        let hit;
+        if (joints?.lHip && joints?.rHip) {
+          // 人物：尾巴接在屁股，用模型自己的髖關節找高度，從背後打線
+          const mid = joints.lHip.getWorldPosition(new THREE.Vector3()).add(joints.rHip.getWorldPosition(new THREE.Vector3())).multiplyScalar(0.5);
+          hit = cast(meshes, mid.addScaledVector(F, -2), F.clone());
+        } else hit = surf('back', 0, H * 0.05);
+        // 沒指定顏色時，跟接上去的那一塊同色（褲子、毛皮）
+        stick(art.tail(len, picked || hit?.color || tint), hit, F.clone().negate(), U, 0);
         break;
       }
       case 'wings': {
@@ -271,7 +282,16 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
           if (P.wings === 'back') {
             // 站著的人：翅膀從背後長出來，往兩邊張開
             const sgn = side === 'left' ? -1 : 1;
-            stick(g, surfAtY('back', sgn * hs * 0.25, minY + H * (P.bodyY ?? 0.68)), blend(F.clone().negate(), sideways(sgn), 0.65), U, s * 0.05);
+            const joints = model.children[0]?.userData?.joints;
+            let hit = null;
+            if (joints?.lSh && joints?.rSh) {
+              // 人物：用模型自己的肩膀關節找肩胛骨，在兩肩中點和肩膀之間、比肩膀低一點，從背後打線
+              const l = joints.lSh.getWorldPosition(new THREE.Vector3()), r = joints.rSh.getWorldPosition(new THREE.Vector3());
+              const mid = l.clone().add(r).multiplyScalar(0.5), span = l.distanceTo(r);
+              const from = mid.addScaledVector(S, sgn * span * 0.22).addScaledVector(U, -span * 0.3).addScaledVector(F, -2);
+              hit = cast(meshes, from, F.clone());
+            } else hit = surfAtY('back', sgn * hs * 0.25, minY + H * (P.bodyY ?? 0.68));
+            stick(g, hit, blend(F.clone().negate(), sideways(sgn), 0.65), U, s * 0.05);
           } else if (P.wingAt) {
             // 動物：翅膀接在肩胛，位置是照每個模型、每個姿勢標的（離外框中心往前多少、多高）
             const o = outward[side];
