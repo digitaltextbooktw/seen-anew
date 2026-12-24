@@ -107,6 +107,33 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
     }
     return null;
   };
+  /**
+   * 扁平的零件（窗戶、車燈）要整片貼在表面上：四個角都要打得到表面，而且四個角和中心大致在同一個平面上。
+   * 表面是斜的就順著斜面貼；彎得太厲害就縮小再試，還是貼不平就回傳 null（不接）。
+   * 回傳 { p, n, scale }：貼的位置、朝外的方向、縮小的比例。
+   */
+  const flatSpot = (k, a, y, w, h) => {
+    const center = surfAtY(k, a, y);
+    if (!center) return null;
+    const [t1] = tangents[k], o = outward[k], b0 = center.p.y - A.anchors[k].p.y;
+    for (const scale of [1, 0.75, 0.55]) {
+      const dx = (w * scale) / 2, dy = (h * scale) / 2;
+      const corners = [[-dx, -dy], [dx, -dy], [dx, dy], [-dx, dy]].map(([u, v]) => surf(k, a + u, b0 + v));
+      if (corners.some((c) => !c)) continue;
+      const [bl, br, tr, tl] = corners.map((c) => c.p);
+      // 四個角決定的平面
+      const n = new THREE.Vector3().crossVectors(br.clone().add(tr).sub(bl).sub(tl), tl.clone().add(tr).sub(bl).sub(br)).normalize();
+      if (n.dot(o) < 0) n.negate();
+      if (n.dot(o) < 0.6) continue; // 斜得太厲害，已經不算這一面
+      const mid = bl.clone().add(br).add(tr).add(tl).multiplyScalar(0.25);
+      const offs = [...corners.map((c) => c.p), center.p].map((q) => q.clone().sub(mid).dot(n));
+      const tol = Math.max(0.008, Math.max(w, h) * scale * 0.07);
+      if (Math.max(...offs) - Math.min(...offs) > tol) continue;
+      // 放在最凸的那一點的高度，整片都不會陷進去
+      return { p: mid.addScaledVector(n, Math.max(...offs)), n, scale };
+    }
+    return null;
+  };
   const stick = (obj, hit, n, ref, embed) => {
     if (!hit) { report.dropped++; return false; }
     out.add(place(obj, hit.p, n, ref, F, embed));
@@ -157,14 +184,16 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
       case 'headlights': {
         const s = clamp(Math.min(H, hs * 2) * 0.22, 0.045, 0.11) * k;
         for (const side of [-1, 1]) {
-          stick(art.headlight(s, color), surfAtY('face', side * hs * 0.55, minY + H * 0.35), F, U, 0);
+          const spot = flatSpot('face', side * hs * 0.55, minY + H * 0.35, s * 1.3, s);
+          stick(art.headlight(s * (spot?.scale ?? 1), color), spot, spot?.n ?? F, U, 0);
         }
         break;
       }
       case 'windows': {
         const w = (hf * 1.4) / n, h = H * 0.28 * k;
         for (const f of spread(n)) for (const side of ['left', 'right']) {
-          stick(art.windowPane(w * 0.8, h, color), surfAtY(side, f * (hf * 0.7 - w / 2), minY + H * 0.66), outward[side], U, 0);
+          const spot = flatSpot(side, f * (hf * 0.7 - w / 2), minY + H * 0.66, w * 0.8, h);
+          stick(art.windowPane(w * 0.8 * (spot?.scale ?? 1), h * (spot?.scale ?? 1), color), spot, spot?.n ?? outward[side], U, 0);
         }
         break;
       }
@@ -260,11 +289,11 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
         break;
       }
       case 'flame': {
-        // 橫躺的往後噴，直立的（火箭）往下噴
-        const s = clamp(Math.min(A.lying ? H : hf * 2, hs * 2) * 1.1, 0.07, 0.35) * k;
+        // 有頭尾方向的（車子、橫躺的東西）往後噴，直立的（火箭）往下噴
+        const s = clamp(Math.min(F.x > 0.5 || A.lying ? H : hf * 2, hs * 2) * 1.1, 0.07, 0.35) * k;
         const g = art.flame(s, color);
         if (A.fixed.includes('back')) stick(g, { p: A.anchors.back.p }, A.anchors.back.n, U, s * 0.05); // 手動標過尾端：照標的方向噴
-        else if (A.lying) stick(g, surf('back', 0, 0), F.clone().negate(), U, s * 0.05);
+        else if (F.x > 0.5 || A.lying) stick(g, surf('back', 0, 0), F.clone().negate(), U, s * 0.05);
         else stick(g, surf('bottom', 0, 0), U.clone().negate(), F, s * 0.05);
         break;
       }

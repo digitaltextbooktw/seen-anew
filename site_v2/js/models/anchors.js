@@ -75,7 +75,30 @@ export function computeAnchors(model, id, pose) {
   const corners = [];
   for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, 0, z));
   const half = (axis) => Math.max(...corners.map((p) => Math.abs(p.clone().sub(c).dot(axis))));
-  const hf = half(F), hs = half(S), H = size.y, far = 3;
+  let hf = half(F), hs = half(S);
+  const H = size.y, far = 3;
+  const lying = hf >= H * 0.65; // 橫躺還是直立，看整個外形
+
+  // 本體的中心：外框會被單邊凸出去的東西拉偏（杯子的把手、工廠的煙囪、坐著的人往前伸的腳）。
+  // 在幾個高度、幾個位置橫向打線穿過物件，取「兩邊表面的中點」的中位數當本體中心；
+  // 中心往哪邊移多少，那個方向的半寬就扣掉多少（凸出去的那一段不算本體）。
+  const median = (list) => [...list].sort((p, q) => p - q)[Math.floor(list.length / 2)];
+  const scan = (axis, other, ho) => {
+    const mids = [], widths = [];
+    for (const t of [0.2, 0.35, 0.5, 0.65, 0.8]) for (const o of [-0.3, 0, 0.3]) {
+      const base = c.clone().addScaledVector(other, o * ho).setY(box.min.y + H * t);
+      const a = cast(meshes, base.clone().addScaledVector(axis, far), axis.clone().negate());
+      const b = cast(meshes, base.clone().addScaledVector(axis, -far), axis.clone());
+      if (!a || !b) continue;
+      const pa = a.p.clone().sub(c).dot(axis), pb = b.p.clone().sub(c).dot(axis);
+      mids.push((pa + pb) / 2); widths.push(pa - pb);
+    }
+    return mids.length >= 4 ? { mid: median(mids), half: median(widths) / 2 } : null;
+  };
+  const bodyF = scan(F, S, hs), bodyS = scan(S, F, hf);
+  // 太細的東西（檯燈的桿子、電腦的螢幕）量出來的中點不可靠，維持外框中心
+  if (bodyS && Math.abs(bodyS.mid) > 0.04 && bodyS.half > hs * 0.3) { c.addScaledVector(S, bodyS.mid); hs -= Math.abs(bodyS.mid); }
+  if (bodyF && Math.abs(bodyF.mid) > 0.04 && bodyF.half > hf * 0.3) { c.addScaledVector(F, bodyF.mid); hf -= Math.abs(bodyF.mid); }
 
   /** 沿著 dir 往物件打線，試幾個位置，取第一個碰到的 */
   const probe = (dir, starts) => {
@@ -86,7 +109,6 @@ export function computeAnchors(model, id, pose) {
     return null;
   };
   const at = (f, s, y) => c.clone().addScaledVector(F, f).addScaledVector(S, s).setY(y);
-  const lying = hf >= H * 0.65;
   const ys = (list) => list.map((t) => box.min.y + H * t);
 
   const anchors = {};
