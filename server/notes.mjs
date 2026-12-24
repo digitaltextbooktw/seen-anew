@@ -145,13 +145,13 @@ export function openaiNotes(input, config, fetchImpl = fetch) {
 }
 
 /** 呼叫一次模型，拿回照 schema 的 JSON。notes 和 find 共用；回應太大、沒完成、形狀不對都當失敗 */
-export async function openaiJson({ instructions: system, input, schema: format, name }, config, fetchImpl = fetch) {
+export async function openaiJson({ instructions: system, input, schema: format, name, effort = 'low' }, config, fetchImpl = fetch) {
   const response = await fetchImpl('https://api.openai.com/v1/responses', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
     body: JSON.stringify({
       model: config.model, store: false, max_output_tokens: 1500,
-      reasoning: { effort: 'low' },
+      reasoning: { effort },
       instructions: system,
       input: [{ role: 'user', content: JSON.stringify(input) }],
       text: { format: { type: 'json_schema', name, strict: true, schema: format } },

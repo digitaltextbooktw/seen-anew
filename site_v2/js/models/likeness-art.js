@@ -449,3 +449,105 @@ export function tentacle(l, r, color) {
     [-l * 0.05, l * 0.7, 0], [l * 0.12, l, 0]], r, color, l));
   return g;
 }
+
+/**
+ * 鳥嘴：貼在臉上、眼睛下方；+Y 朝臉的正前方，+Z 朝上，+X 橫向。
+ * 原點在稍微插進臉裡的嘴根。e 是眼球半徑，嘴寬約 1.6e、向前突出約 1.8e。
+ */
+export function beak(e, color) {
+  const g = G();
+  // 四面錐壓成有稜線的上下喙；上喙較長，兩片之間留細小開口。
+  for (const [length, width, height, sign, tint] of [
+    [1.8, 0.8, 0.6, 1, color],
+    [1.5, 0.7, 0.38, -1, shade(color, -0.12)],
+  ]) {
+    const geo = new THREE.ConeGeometry(1, 1, 4);
+    geo.rotateY(PI / 4);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const t = pos.getY(i) + 0.5;
+      pos.setXYZ(i, pos.getX(i) * Math.SQRT2 * width * e,
+        (-0.1 + (length + 0.1) * t) * e,
+        sign * (pos.getZ(i) * Math.SQRT2 * height / 2
+          + height / 2 * (1 - t) + 0.045) * e);
+    }
+    geo.computeVertexNormals();
+    g.add(new THREE.Mesh(geo, mat(tint)));
+  }
+  // 嘴根連接上下喙，實心部分包住原點並嵌入臉部。
+  g.add(put(ball(e * 0.48, color, 0), 0, -e * 0.04, 0,
+    0, 0, 0, 1.35, 0.38, 0.75));
+  return g;
+}
+
+/**
+ * 飛機機翼（一片）：+Y 朝外、沿翼展，+Z 朝上，+X 橫向，翼面躺在 XY 平面。
+ * 原點在稍微插進機身的翼根；s 是翼展，翼尖往 sweep（+1 或 -1）指定的 X 方向後掠。
+ */
+export function planeWing(s, color, sweep) {
+  const g = G();
+  // 寬翼根收成窄翼尖；直接鏡射輪廓，維持兩側相同的厚度與後掠量。
+  const outline = [[-0.225, -0.04], [0.225, -0.04], [0.43, 1], [0.21, 1]];
+  g.add(extrude(outline.map(([x, y]) => [x * sweep * s, y * s]), s * 0.05, color));
+  // 翼尖色塊嵌入上表面，頂面高於主翼，避免共面閃爍。
+  g.add(put(extrude([[0.18, 0.82], [0.385, 0.82], [0.412, 0.97], [0.222, 0.97]]
+    .map(([x, y]) => [x * sweep * s, y * s]), s * 0.012, shade(color, -0.15)),
+    0, 0, s * 0.026));
+  // 加厚翼根包住原點，形成接合機身的短套座。
+  g.add(put(box(s * 0.43, s * 0.14, s * 0.075, shade(color, 0.07), s * 0.008),
+    0, s * 0.015, 0));
+  return g;
+}
+
+/**
+ * 飛機尾翼：接在機身頂部靠後處；+Y 朝上，+Z 朝機頭，+X 橫向。
+ * 原點在稍微插進機身的尾翼根部。s 與機翼相同；垂直翼高約 0.45s，往 -Z 後掠。
+ * 根部附近另有左右水平尾翼，各沿 ±X 伸出約 0.3s。
+ */
+export function planeTail(s, color) {
+  const g = G();
+  // 垂直翼的根部跨過原點，較窄的頂端向機尾後掠。
+  g.add(profileYZ([[-0.2, -0.035], [0.2, -0.035], [-0.07, 0.45], [-0.26, 0.45]]
+    .map(([z, y]) => [z * s, y * s]), s * 0.045, color));
+  // 水平尾翼在根部兩側展開；擠出後轉到 XZ 平面，後緣也略向機尾偏移。
+  for (const side of [-1, 1]) {
+    g.add(put(extrude([[0, -0.16], [0, 0.13], [0.3, 0.015], [0.3, -0.17]]
+      .map(([x, z]) => [side * x * s, -z * s]), s * 0.035, shade(color, -0.07)),
+      0, s * 0.045, 0, -PI / 2));
+  }
+  return g;
+}
+
+/**
+ * 火箭尾翼（一片）：三到四片圍在箭身底部；+Y 朝外，+Z 朝火箭頭，+X 是厚度方向。
+ * 原點在稍微插進箭身的翼根。s 是大小，外伸約 s、沿箭身長約 1.3s、厚約 0.12s，向 -Z 後掠。
+ */
+export function rocketFin(s, color) {
+  const g = G();
+  // 厚梯形翼根跨過原點，外端向火箭尾部斜切。
+  g.add(profileYZ([[0.55, -0.05], [-0.55, -0.05], [-0.75, 1], [-0.25, 1]]
+    .map(([z, y]) => [z * s, y * s]), s * 0.12, color));
+  // 外緣兩面各嵌一條深色護邊，露出的表面錯開主翼厚度。
+  for (const face of [-1, 1]) {
+    g.add(put(profileYZ([[-0.713, 0.9], [-0.265, 0.9], [-0.29, 0.98], [-0.73, 0.98]]
+      .map(([z, y]) => [z * s, y * s]), s * 0.016, shade(color, -0.16)),
+      face * s * 0.06, 0, 0));
+  }
+  return g;
+}
+
+/**
+ * 天使光環：+Y 朝上，原點是頭頂表面；環躺在 XZ 水平面，中心懸在 y = 1.1r。
+ * r 是環半徑，粗細約 0.14r；這是刻意懸空的零件，以不透明亮色表現光感。
+ */
+export function halo(r, color) {
+  const g = G();
+  // 低面數主環以管徑 0.14r 圍成，保持中央鏤空。
+  g.add(put(torus(r, r * 0.07, color, 6, 16), 0, r * 1.1, 0, PI / 2));
+  // 內側上下亮邊部分嵌進主環，錯開高度與半徑，形成連續的明亮折面。
+  for (const side of [-1, 1]) {
+    g.add(put(torus(r * 0.965, r * 0.025, shade(color, side > 0 ? 0.22 : 0.1), 4, 16),
+      0, r * (1.1 + side * 0.035), 0, PI / 2));
+  }
+  return g;
+}

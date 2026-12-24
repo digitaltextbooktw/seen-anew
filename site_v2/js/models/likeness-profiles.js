@@ -20,6 +20,12 @@
  *   wingAt 動物的翅膀接在哪裡 { f: 離外框中心往前多少（最長邊是 1）, y: 高度（0 到 1） }，照模型逐一標的。
  *   wingScale、tailScale 翅膀、尾巴的大小倍率。
  *   wings  'back' 表示翅膀從背後長出來（站著的人）。
+ *   rocket false 表示可以噴火但不加火箭尾翼（車子、斜放的鉛筆）。
+ *   upright true 表示方盒形的東西：平常頭在長邊的一端（像車、像狗），
+ *          只加臉和手腳、像一個站著的角色時（海綿寶寶、機器人），臉改放在最寬的那一面。
+ *
+ * 跟著別的零件一起開放的零件（不用一個一個寫）：
+ *   能加嘴巴的也能加鳥嘴；能加角的也能加光環；能噴火的也能加火箭尾翼。
  */
 const X = [1, 0, 0], Z = [0, 0, 1];
 
@@ -31,6 +37,8 @@ export const PART_GROUPS = [
   ['wheels', 'legs', 'tentacles'],
   ['roundEars', 'pointyEars', 'horns'],
   ['sail', 'propeller', 'leaves', 'fins', 'spikes'],
+  ['mouth', 'beak'],
+  ['wings', 'planeWings'],
 ];
 
 const FACE = ['eyes', 'mouth'];
@@ -40,26 +48,26 @@ const CREATURE = '眼睛、嘴巴、耳朵、腳、尾巴';
 
 export const PROFILES = {
   // 食物
-  milk: { front: Z, has: '盒子上印的乳牛圖案', faceY: 0.74, add: ['windows'], no: ['fins', 'tentacles', 'spikes'] },
+  milk: { front: Z, faceY: 0.74, no: ['fins', 'tentacles', 'spikes'] },
   softserve: { front: Z, no: ['legs', 'spikes', 'wheels', 'headlights', 'fins', 'sail', 'propeller', 'tentacles'], faceY: 0.42 },
-  cake: { front: X, add: ['windows', 'roof', 'chimney'], no: ['fins', 'tentacles', 'leaves'] },
-  rice: { front: Z, no: ['fins', 'flame', 'leaves', 'spikes', 'headlights'], faceY: 0.4 },
+  cake: { front: X, upright: true, add: ['roof', 'chimney', 'planeWings'], no: ['fins', 'tentacles', 'leaves'] },
+  rice: { front: Z, no: ['fins', 'flame', 'leaves', 'headlights'], faceY: 0.4 },
   bubbletea: { front: Z, no: ['wheels', 'headlights', 'fins', 'sail', 'spikes', 'leaves'], faceY: 0.5 },
   corn: { front: Z, head: { f: 0, s: 0, y: 0.5, w: 0.3 }, has: '葉子', no: [...HEADTOP, 'spikes', 'wheels', 'headlights', 'leaves', 'sail', 'fins', 'tentacles', 'tail'] },
   broccoli: { front: Z, has: '葉子和粗粗的莖', only: [...FACE, 'arms'], faceY: 0.3 },
   toast: { front: Z, add: ['petals'], no: ['fins', 'tentacles', 'spikes', 'flame', 'headlights'] },
-  baguette: { front: X, face: 'side', add: ['windows'], no: ['tentacles', 'leaves', 'roundEars', 'pointyEars', 'horns', 'antenna', 'arms'] },
+  baguette: { front: X, face: 'side', add: ['windows', 'planeWings'], no: ['tentacles', 'leaves', 'roundEars', 'pointyEars', 'horns', 'antenna', 'arms'] },
   donut: { front: Z, add: ['petals'], no: [...HEADTOP, 'fins', 'flame', 'sail', 'leaves', 'spikes', 'headlights', 'propeller'] },
   apple: { front: Z, has: '蒂和葉子', add: ['petals'], no: ['leaves', 'sail', 'headlights', 'fins', 'propeller', 'spikes'] },
-  banana: { front: X, face: 'side', no: ['wheels', 'headlights', 'tentacles', 'leaves', 'roundEars', 'pointyEars', 'horns', 'antenna', 'arms', 'spikes', 'propeller'] },
-  cottoncandy: { front: Z, add: ['petals'], no: ['spikes', 'wheels', 'headlights', 'fins', 'sail', 'flame', 'tentacles', 'leaves', 'propeller'], faceY: 0.72, bodyY: 0.7 },
+  banana: { front: X, face: 'side', add: ['planeWings'], no: ['wheels', 'headlights', 'tentacles', 'leaves', 'roundEars', 'pointyEars', 'horns', 'antenna', 'arms', 'spikes', 'propeller'] },
+  cottoncandy: { front: Z, has: '一根棍子', add: ['petals'], no: ['legs', 'spikes', 'wheels', 'headlights', 'fins', 'sail', 'flame', 'tentacles', 'leaves', 'propeller'], faceY: 0.72, bodyY: 0.7 },
   bokchoy: { front: Z, has: '葉子', only: [...FACE, 'arms'], faceY: 0.25 },
 
   // 文具
-  pencil: { front: X, only: ['flame'] },
+  pencil: { front: X, only: ['flame'], rocket: false },
   ballpointpen: { front: Z, only: ['flame'] },
-  eraser: { front: X, add: ['windows', 'roof', 'chimney'], no: ['fins', 'tentacles', 'leaves'] },
-  ruler: { front: X, face: 'side', no: ['wheels', 'headlights', 'spikes', 'tentacles', 'leaves', 'roundEars', 'pointyEars', 'horns', 'antenna', 'arms', 'propeller'] },
+  eraser: { front: X, upright: true, add: ['windows', 'roof', 'chimney', 'planeWings'], no: ['fins', 'tentacles', 'leaves'] },
+  ruler: { front: X, face: 'side', add: ['planeWings'], no: ['wheels', 'headlights', 'spikes', 'tentacles', 'leaves', 'roundEars', 'pointyEars', 'horns', 'antenna', 'arms', 'propeller'] },
   scissors: { only: [] },
   clip: { only: [] },
   book: { front: Z, no: ['wheels', 'headlights', 'fins', 'tentacles', 'leaves', 'sail', 'spikes', 'propeller', 'flame'] },
@@ -71,11 +79,11 @@ export const PROFILES = {
   chopsticks: { only: [] },
   knife: { front: Z, only: FACE, faceY: 0.7 },
   toothbrush: { only: [] },
-  schoolbag: { front: Z, has: '背帶和口袋', no: ['fins', 'sail', 'leaves', 'spikes', 'tentacles'] },
+  schoolbag: { front: Z, has: '背帶和口袋', rocket: false, no: ['fins', 'sail', 'leaves', 'spikes', 'tentacles'] },
   waterbottle: { front: Z, no: ['fins', 'sail', 'leaves', 'spikes', 'headlights'], faceY: 0.5 },
   cardboard: { front: Z, add: ['windows', 'roof', 'chimney'], no: ['fins', 'tentacles', 'leaves'] },
   cup: { front: Z, has: '把手', no: [...HEADTOP, 'propeller', 'fins', 'leaves', 'spikes', 'headlights', 'flame', 'arms'] },
-  sponge: { front: X, add: ['windows', 'roof', 'chimney'], no: ['tentacles', 'leaves'] },
+  sponge: { front: X, upright: true, add: ['windows', 'roof', 'chimney', 'planeWings'], no: ['tentacles', 'leaves'] },
   phone: { front: Z, only: [...FACE, ...LIMBS, 'wings', 'antenna'] },
   crown: { front: Z, has: '尖角和寶石', only: FACE },
   bowl: { front: Z, no: [...HEADTOP, 'propeller', 'fins', 'flame', 'leaves', 'spikes', 'headlights'] },
@@ -110,10 +118,10 @@ export const PROFILES = {
   conveniencestore: { front: Z, has: '窗戶、門、屋頂', only: [...FACE, ...LIMBS, 'wheels', 'wings', 'propeller', 'chimney'] },
   school: { front: Z, has: '窗戶、門、屋頂、旗子', only: [...FACE, ...LIMBS, 'wheels', 'wings'] },
   factory: { front: Z, has: '窗戶、門、屋頂、煙囪', only: [...FACE, ...LIMBS, 'wheels', 'wings'], faceY: 0.25, bodyY: 0.25 },
-  bicycle: { front: X, has: '輪子、把手、坐墊', only: ['wings', 'flame'] },
-  motorcycle: { front: X, has: '輪子、車燈、把手', only: ['wings', 'flame'] },
-  bus: { front: X, has: '輪子、車窗、車燈', only: [...FACE, 'wings', 'propeller', 'flame'] },
-  car: { front: X, has: '輪子、車窗、車燈', only: [...FACE, 'wings', 'propeller', 'flame'] },
+  bicycle: { front: X, has: '輪子、把手、坐墊', only: ['wings', 'flame'], rocket: false },
+  motorcycle: { front: X, has: '輪子、車燈、把手', only: ['wings', 'flame'], rocket: false },
+  bus: { front: X, has: '輪子、車窗、車燈', only: [...FACE, 'wings', 'planeWings', 'propeller', 'flame'], rocket: false },
+  car: { front: X, has: '輪子、車窗、車燈', only: [...FACE, 'wings', 'planeWings', 'propeller', 'flame'], rocket: false },
 };
 
 /** 這個素材、這個狀態的設定：素材的設定，加上這個狀態自己改掉的部分 */
@@ -124,8 +132,12 @@ export function likenessProfile(id, pose) {
 /** 這個素材可以加的零件 id（照零件清單的順序） */
 export function allowedParts(id, pose) {
   const p = likenessProfile(id, pose);
-  if (p.only) return [...p.only];
-  return [...COMMON_PARTS, ...(p.add || [])].filter((x) => !(p.no || []).includes(x));
+  const list = p.only ? [...p.only] : [...COMMON_PARTS, ...(p.add || [])].filter((x) => !(p.no || []).includes(x));
+  // 跟著別的零件一起開放的
+  if (list.includes('mouth') && p.face !== 'side') list.push('beak');
+  if (list.includes('horns')) list.push('halo');
+  if (list.includes('flame') && p.rocket !== false) list.push('rocketFins');
+  return list;
 }
 
 /** 挑好的零件再過濾一次：不適合這個素材的拿掉，同一個位置只留排前面的 */

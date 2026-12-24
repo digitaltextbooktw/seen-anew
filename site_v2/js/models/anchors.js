@@ -60,16 +60,17 @@ function guessFront(size) {
 
 /**
  * 算一組接點。model 是 buildAsset 的結果（不能有額外的位移旋轉）。
+ * frontOverride：這一次改用別的前方（方盒形的東西變成站著的角色時）。
  * 回傳 { front, size: [長, 高, 寬], center, anchors: { face: { p, n }, ... }, fixed: [手動修過的接點名稱] }
  */
-export function computeAnchors(model, id, pose) {
+export function computeAnchors(model, id, pose, frontOverride) {
   model.updateMatrixWorld(true);
   const meshes = solidMeshes(model);
   const box = new THREE.Box3();
   meshes.forEach((m) => box.expandByObject(m));
   const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const fix = ANCHOR_FIX[anchorKey(id, pose)] || ANCHOR_FIX[id] || {};
-  const front = fix.front || likenessProfile(id, pose).front || guessFront(size);
+  const front = frontOverride || fix.front || likenessProfile(id, pose).front || guessFront(size);
   const { F, U, S } = frameOf(front);
 
   // 物件在 F、S 方向的半長，用外框的角點投影算

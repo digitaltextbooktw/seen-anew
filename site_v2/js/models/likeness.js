@@ -76,7 +76,12 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
   if (!parts.length) return report;
 
   const P = likenessProfile(assetId, pose);
-  const A = computeAnchors(model, assetId, pose);
+  // 方盒形的東西（菜瓜布、橡皮擦）平常頭在長邊的一端，像車、像四隻腳的動物；
+  // 只加臉和手腳、像一個站著的角色時（海綿寶寶、機器人、一張臉），臉改放在最寬、對著鏡頭的那一面
+  const BODY = ['wheels', 'headlights', 'windows', 'tail', 'fins', 'spikes', 'flame', 'rocketFins', 'planeWings', 'sail', 'roof', 'chimney', 'propeller', 'roundEars', 'pointyEars', 'horns', 'tentacles'];
+  const standing = P.upright && parts.some((x) => ['eyes', 'mouth', 'beak'].includes(x.id))
+    && !parts.some((x) => BODY.includes(x.id) || (x.id === 'legs' && x.count !== 2));
+  const A = computeAnchors(model, assetId, pose, standing ? [0, 0, 1] : undefined);
   const { F, U, S } = A.frame;
   const { f: hf, s: hs, h: H } = A.half;
   const minY = A.box.min.y;
@@ -91,10 +96,22 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
   const tangents = { face: [S, U], back: [S, U], top: [F, S], bottom: [F, S], left: [F, U], right: [F, U] };
   const outward = { face: F, back: F.clone().negate(), top: U, bottom: U.clone().negate(), right: S, left: S.clone().negate() };
   /** 接點 k 沿切線偏移 (a, b) 之後，往物件打線找表面；沒碰到回傳 null */
-  const surf = (k, a = 0, b = 0) => {
-    const anchor = A.anchors[k], [t1, t2] = tangents[k], o = outward[k];
-    const from = anchor.p.clone().addScaledVector(t1, a).addScaledVector(t2, b).addScaledVector(o, 2);
-    const hit = cast(meshes, from, o.clone().negate());
+  // 偏移從哪裡算起：手動標的接點、底部（最下面那一段的中心）用接點本身；
+  // 其餘用本體的中心線，輪子、窗戶、刺才會前後對稱（頭頂的接點偏向頭那一端，只給耳朵、角這些頭上的零件用）
+  const origin = {};
+  for (const k of Object.keys(tangents)) {
+    const p = A.anchors[k].p;
+    origin[k] = A.fixed.includes(k) || k === 'bottom' ? p.clone()
+      : A.center.clone().setY(p.y).addScaledVector(outward[k], k === 'top' ? 0 : p.clone().sub(A.center).dot(outward[k]));
+  }
+  const surfFrom = (start, k, a, b) => {
+    const [t1, t2] = tangents[k], o = outward[k];
+    return cast(meshes, start.clone().addScaledVector(t1, a).addScaledVector(t2, b).addScaledVector(o, 2), o.clone().negate());
+  };
+  /** 接點 k 沿切線偏移 (a, b) 之後，往物件打線找表面；沒碰到回傳 null。atAnchor：從接點本身算起 */
+  const surf = (k, a = 0, b = 0, atAnchor = false) => {
+    const anchor = A.anchors[k], o = outward[k];
+    const hit = surfFrom(atAnchor ? anchor.p : origin[k], k, a, b) || (!a && !atAnchor ? surfFrom(anchor.p, k, a, b) : null);
     // 又細又斜的東西從正中間打不到：接點本身就在表面上，直接用它
     return hit || (!a && !b && !anchor.miss ? { p: anchor.p.clone(), n: o.clone() } : null);
   };
@@ -157,7 +174,7 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
   /** 頭頂往旁邊偏 s 的表面點 */
   const topHit = (s) => (head
     ? cast(meshes, head.c.clone().addScaledVector(S, s).setY(A.box.max.y + 2), U.clone().negate())
-    : surf('top', 0, s));
+    : surf('top', 0, s, true));
   /** 臉上偏 (s, y) 的表面點 */
   const faceHit = (s, y) => (head
     ? cast(meshes, head.c.clone().addScaledVector(S, s).addScaledVector(U, y).addScaledVector(F, 2), F.clone().negate())
@@ -166,7 +183,7 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
   for (const part of parts) {
     const def = LIKENESS_PARTS[part.id];
     const k = LIKENESS_SIZES[part.size] || 1;
-    const picked = /^#[0-9a-f]{6}$/i.test(part.color || '') ? part.color : '';
+    const picked = !def.fixedColor && /^#[0-9a-f]{6}$/i.test(part.color || '') ? part.color : '';
     const color = picked || def.color || dark;
     const tint = picked || base; // 身體延伸出來的部位（耳朵、尾巴）預設跟身體同色
     // 沒指定數量：腳在直立的東西上預設兩隻、橫躺的四隻，其餘取中間的選項
@@ -228,9 +245,26 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
       }
       case 'horns': {
         const e = clamp(headW * 0.3, 0.035, 0.16) * k;
+        if (n === 1) {
+          // 獨角獸：一支比較大的角，在頭頂正中間、稍微往前
+          stick(art.horn(e * 1.3, color), topHit(0), blend(U, F, 0.2), F, e * 0.15);
+          break;
+        }
         for (const side of [-1, 1]) {
           stick(art.horn(e, color), topHit(side * Math.min(head ? head.w * 0.3 : hs * 0.55, e * 1.1)), blend(U, sideways(side), 0.35), F, e * 0.1);
         }
+        break;
+      }
+      case 'halo': {
+        // 光環浮在頭頂上方，這是唯一刻意懸空的零件
+        const r = clamp(headW * 0.42, 0.05, 0.2) * k;
+        stick(art.halo(r, color), topHit(0), U, F, 0);
+        break;
+      }
+      case 'beak': {
+        const e = clamp(headW * 0.2, 0.03, 0.11) * k;
+        const hit = faceHit(0, -e * 1.5);
+        stick(art.beak(e, color), hit, hit ? blend(hit.n, F, 0.6) : F, U, e * 0.25);
         break;
       }
       case 'antenna': {
@@ -243,7 +277,8 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
       case 'legs': {
         const len = clamp(H * 0.5, 0.08, 0.28) * k, r = clamp(Math.min(hf, hs) * 0.12, 0.018, 0.05) * k;
         const lc = picked || dark;
-        const spots = n === 2 ? [[0, -0.45], [0, 0.45]] : [[-0.6, -0.55], [-0.6, 0.55], [0.6, -0.55], [0.6, 0.55]];
+        const spots = n === 2 ? [[0, -0.45], [0, 0.45]]
+          : (n === 6 ? [-0.68, 0, 0.68] : [-0.6, 0.6]).flatMap((f) => [[f, -0.55], [f, 0.55]]);
         for (const [ff, ss] of spots) {
           // 底面是圓的或很窄時，外側打不到：往中間靠再試
           let hit = null;
@@ -265,11 +300,12 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
       case 'tail': {
         const len = clamp(Math.max(hf * 2, H) * 0.35, 0.12, 0.35) * k * (P.tailScale ?? 1);
         const joints = model.children[0]?.userData?.joints;
-        let hit;
+        let hit = null;
         if (joints?.lHip && joints?.rHip) {
           // 人物：尾巴接在屁股，用模型自己的髖關節找高度，從背後打線
           const mid = joints.lHip.getWorldPosition(new THREE.Vector3()).add(joints.rHip.getWorldPosition(new THREE.Vector3())).multiplyScalar(0.5);
-          hit = cast(meshes, mid.addScaledVector(F, -2), F.clone());
+          mid.addScaledVector(F, -2);
+          for (const up of [0, 0.03, 0.06, 0.1]) { hit = cast(meshes, mid.clone().addScaledVector(U, up * H), F.clone()); if (hit) break; }
         } else hit = surf('back', 0, H * 0.05);
         // 沒指定顏色時，跟接上去的那一塊同色（褲子、毛皮）
         stick(art.tail(len, picked || hit?.color || tint), hit, F.clone().negate(), U, 0);
@@ -298,6 +334,28 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
             const from = A.box.getCenter(new THREE.Vector3()).addScaledVector(F, P.wingAt.f).setY(minY + H * P.wingAt.y).addScaledVector(o, 2);
             stick(g, cast(meshes, from, o.clone().negate()), blend(o, U, 0.25), U, s * 0.06);
           } else stick(g, surfAtY(side, 0, minY + H * (P.bodyY ?? 0.68)), outward[side], U, s * 0.05);
+        }
+        break;
+      }
+      case 'planeWings': {
+        // 飛機：左右各一片機翼，機身頂部靠後面一支尾翼
+        const s = clamp(hf * 0.9, 0.25, 0.55) * k;
+        for (const side of ['left', 'right']) {
+          // 零件的 +X 在右邊是往後、在左邊是往前，機翼要往後掠
+          stick(art.planeWing(s, color, side === 'right' ? 1 : -1), surfAtY(side, hf * 0.05, minY + H * 0.42), outward[side], U, s * 0.04);
+        }
+        stick(art.planeTail(s, color), surf('top', -hf * 0.72, 0), U, F, s * 0.03);
+        break;
+      }
+      case 'rocketFins': {
+        const s = clamp(Math.min(hf, hs) * 0.9, 0.08, 0.3) * k;
+        if (F.x > 0.5 || A.lying) {
+          // 橫躺的火箭：尾翼在尾端的兩側和上面，火箭頭是前方
+          for (const side of ['left', 'right']) stick(art.rocketFin(s, color), surfAtY(side, -hf * 0.7, minY + H * 0.5), outward[side], F, s * 0.1);
+          stick(art.rocketFin(s, color), surf('top', -hf * 0.7, 0), U, F, s * 0.1);
+        } else {
+          // 直立的火箭：尾翼圍著底部（兩側和背面），火箭頭朝上
+          for (const side of ['left', 'right', 'back']) stick(art.rocketFin(s, color), surfAtY(side, 0, minY + s * 0.75), outward[side], U, s * 0.1);
         }
         break;
       }
