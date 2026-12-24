@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>像什麼零件原型</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+  <style>
+    body { font-family: system-ui, "Noto Sans TC", sans-serif; margin: 24px; background: #f6f4ef; color: #2b2b2b; }
+    h2 { margin: 28px 0 12px; font-size: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, 172px); gap: 12px; }
+    figure { margin: 0; background: #fff; border-radius: 10px; padding: 8px; }
+    figure img { width: 156px; height: 156px; display: block; }
+    figcaption { font-size: 13px; line-height: 1.45; }
+    figcaption b { display: block; font-size: 14px; }
+    figcaption small { color: #777; }
+    .skip img { opacity: 0.35; }
+  </style>
+</head>
+<body>
+  <h2>AI 挑零件</h2>
+  <div class="grid" id="ai"></div>
+  <h2>所有零件（菜瓜布）</h2>
+  <div class="grid" id="sponge"></div>
+  <h2>所有零件（杯子）</h2>
+  <div class="grid" id="cup"></div>
+  <script type="module" src="./likeness.js"></script>
+</body>
+</html>
