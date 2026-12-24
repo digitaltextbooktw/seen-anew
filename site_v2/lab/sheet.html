@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>素材總覽</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+  <style>
+    body { font-family: system-ui, "Noto Sans TC", sans-serif; margin: 12px; background: #f6f4ef; color: #2b2b2b; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, 150px); gap: 6px; }
+    figure { margin: 0; background: #fff; border-radius: 8px; padding: 4px; }
+    figure img { width: 142px; height: 142px; display: block; }
+    figcaption { font-size: 12px; line-height: 1.35; }
+    figcaption b { font-size: 13px; }
+    figure.warn { outline: 2px solid #c4553f; }
+  </style>
+</head>
+<body>
+  <div class="grid" id="grid"></div>
+  <script type="module" src="./sheet.js"></script>
+</body>
+</html>

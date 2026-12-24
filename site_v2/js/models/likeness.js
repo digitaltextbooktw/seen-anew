@@ -12,6 +12,9 @@ import * as THREE from 'three';
 import { G, box, cyl, ball, cone, torus, tube, extrude, put, rod } from './kit.js';
 import { LIKENESS_PARTS, LIKENESS_SIZES } from './likeness-parts.js';
 import { computeAnchors, solidMeshes, cast } from './anchors.js';
+import { likenessProfile, resolveParts } from './likeness-profiles.js';
+
+export { allowedParts } from './likeness-profiles.js';
 
 export { LIKENESS_PARTS, LIKENESS_PART_IDS, LIKENESS_SIZES } from './likeness-parts.js';
 
@@ -59,16 +62,19 @@ const spread = (n) => (n === 1 ? [0] : Array.from({ length: n }, (_, i) => -1 + 
 /**
  * 在 model（buildAsset 的結果：最長邊 1、底部在 y=0）上接零件。
  * recipe：{ parts: [{ id, count, color, size }] }；認不得的零件直接略過。
+ * force：true 時不管這個素材適不適合，全部照接（檢查頁用）
  * ground：false 時不把整組抬到地面上（接點檢查頁要保持原本的座標）
  * 回傳 { placed: 接上的件數, dropped: 打線沒碰到表面而略過的件數 }
  */
-export function addLikeness(model, recipe, { ground = true } = {}) {
-  const parts = (recipe?.parts || []).filter((p) => LIKENESS_PARTS[p.id])
+export function addLikeness(model, recipe, { ground = true, force = false } = {}) {
+  const { assetId, pose } = model.userData;
+  const wanted = (recipe?.parts || []).filter((p) => LIKENESS_PARTS[p.id]);
+  const parts = (force ? wanted : resolveParts(assetId, pose, wanted))
     .sort((a, b) => SHAPERS.includes(b.id) - SHAPERS.includes(a.id));
   const report = { placed: 0, dropped: 0 };
   if (!parts.length) return report;
 
-  const { assetId, pose } = model.userData;
+  const P = likenessProfile(assetId, pose);
   const A = computeAnchors(model, assetId, pose);
   const { F, U, S } = A.frame;
   const { f: hf, s: hs, h: H } = A.half;
@@ -87,7 +93,9 @@ export function addLikeness(model, recipe, { ground = true } = {}) {
   const surf = (k, a = 0, b = 0) => {
     const anchor = A.anchors[k], [t1, t2] = tangents[k], o = outward[k];
     const from = anchor.p.clone().addScaledVector(t1, a).addScaledVector(t2, b).addScaledVector(o, 2);
-    return cast(meshes, from, o.clone().negate());
+    const hit = cast(meshes, from, o.clone().negate());
+    // 又細又斜的東西從正中間打不到：接點本身就在表面上，直接用它
+    return hit || (!a && !b && !anchor.miss ? { p: anchor.p.clone(), n: o.clone() } : null);
   };
   /** 兩側、正面在高度 y 打線；沒碰到就往接點的高度移，再試幾次 */
   const surfAtY = (k, a, y) => {
@@ -107,13 +115,35 @@ export function addLikeness(model, recipe, { ground = true } = {}) {
   const blend = (a, b, t) => a.clone().multiplyScalar(1 - t).addScaledVector(b, t).normalize();
   const sideways = (side) => S.clone().multiplyScalar(side);
 
+  // 頭：人物用模型自己記的頭，其他素材用設定檔的 head；耳朵、角、觸角、眼睛照頭的位置和大小放
+  let head = null;
+  const headObj = model.children[0]?.userData?.head;
+  if (headObj) {
+    // 人物的頭頂記號：位置在頭頂，r 是頭圍半徑（模型原始單位）
+    const r = (headObj.userData.r / 0.95) * headObj.getWorldScale(new THREE.Vector3()).x;
+    head = { c: headObj.getWorldPosition(new THREE.Vector3()).addScaledVector(U, -r * 0.6), w: r * 2 };
+  } else if (P.head) {
+    head = { c: A.center.clone().addScaledVector(F, P.head.f * hf).addScaledVector(S, (P.head.s || 0) * hs).setY(minY + H * P.head.y), w: P.head.w };
+  }
+  const headW = head ? head.w : Math.min(H, hs * 2);
+  /** 頭頂往旁邊偏 s 的表面點 */
+  const topHit = (s) => (head
+    ? cast(meshes, head.c.clone().addScaledVector(S, s).setY(A.box.max.y + 2), U.clone().negate())
+    : surf('top', 0, s));
+  /** 臉上偏 (s, y) 的表面點 */
+  const faceHit = (s, y) => (head
+    ? cast(meshes, head.c.clone().addScaledVector(S, s).addScaledVector(U, y).addScaledVector(F, 2), F.clone().negate())
+    : surfAtY('face', s, minY + H * (P.faceY ?? 0.62) + y));
+
   for (const part of parts) {
     const def = LIKENESS_PARTS[part.id];
     const k = LIKENESS_SIZES[part.size] || 1;
     const picked = /^#[0-9a-f]{6}$/i.test(part.color || '') ? part.color : '';
     const color = picked || def.color || dark;
     const tint = picked || base; // 身體延伸出來的部位（耳朵、尾巴）預設跟身體同色
-    const n = def.count ? (def.count.includes(part.count) ? part.count : def.count[Math.floor(def.count.length / 2)]) : 1;
+    // 沒指定數量：腳在直立的東西上預設兩隻、橫躺的四隻，其餘取中間的選項
+    const auto = part.id === 'legs' ? (A.lying ? 4 : 2) : def.count?.[Math.floor(def.count.length / 2)];
+    const n = def.count ? (def.count.includes(part.count) ? part.count : auto) : 1;
 
     switch (part.id) {
       case 'wheels': {
@@ -142,19 +172,21 @@ export function addLikeness(model, recipe, { ground = true } = {}) {
         break;
       }
       case 'eyes': {
-        const e = clamp(Math.min(H, hs * 2) * 0.2, 0.045, 0.11) * k;
+        const e = clamp(headW * 0.2, 0.03, 0.11) * k;
         const gap = Math.min(hs * 0.45, e * 1.25);
         for (const side of [-1, 1]) {
-          const hit = surf('face', side * gap, e * 0.6);
+          // 又扁又長的東西：眼睛貼在寬的兩面、靠近頭那一端
+          const flat = P.face === 'side';
+          const hit = flat ? surfAtY(side < 0 ? 'left' : 'right', hf * 0.6, minY + H * (P.faceY ?? 0.62)) : faceHit(side * gap, 0);
           const g = G();
           g.add(put(ball(e, color, 1), 0, e * 0.55, 0, 0, 0, 0, 1, 0.7, 1), put(ball(e * 0.55, '#26292d', 1), 0, e * 0.95, 0, 0, 0, 0, 1, 0.6, 1));
-          stick(g, hit, hit ? blend(hit.n, F, 0.5) : F, U, e * 0.15);
+          stick(g, hit, flat ? sideways(side) : (hit ? blend(hit.n, F, 0.5) : F), U, e * 0.15);
         }
         break;
       }
       case 'mouth': {
-        const r = clamp(Math.min(H, hs * 2) * 0.13, 0.03, 0.08) * k;
-        const hit = surf('face', 0, -r * 0.9);
+        const r = clamp(headW * 0.13, 0.02, 0.08) * k;
+        const hit = P.face === 'side' ? surf('face', 0, 0) : faceHit(0, -r * 2.6);
         const g = G();
         // 弧線躺在表面上，開口朝上
         g.add(put(torus(r, r * 0.22, color, 6, 12, PI), 0, r * 0.12, r * 0.4, -PI / 2, 0, 0));
@@ -163,7 +195,7 @@ export function addLikeness(model, recipe, { ground = true } = {}) {
       }
       case 'roundEars':
       case 'pointyEars': {
-        const e = clamp(Math.min(H, hs * 2) * 0.32, 0.07, 0.18) * k;
+        const e = clamp(headW * 0.32, 0.04, 0.18) * k;
         for (const side of [-1, 1]) {
           const g = G();
           if (part.id === 'roundEars') {
@@ -171,24 +203,24 @@ export function addLikeness(model, recipe, { ground = true } = {}) {
           } else {
             g.add(put(cone(e * 0.7, e * 1.7, tint, 4), 0, e * 0.75, 0, 0, PI / 4, 0, 1, 1, 0.55));
           }
-          stick(g, surf('top', 0, side * Math.min(hs * 0.6, e * 1.1)), blend(U, sideways(side), 0.25), F, e * 0.15);
+          stick(g, topHit(side * Math.min(head ? head.w * 0.32 : hs * 0.6, e * 1.1)), blend(U, sideways(side), 0.25), F, e * 0.15);
         }
         break;
       }
       case 'horns': {
-        const e = clamp(Math.min(H, hs * 2) * 0.3, 0.06, 0.16) * k;
+        const e = clamp(headW * 0.3, 0.035, 0.16) * k;
         for (const side of [-1, 1]) {
           const g = G(); g.add(put(cone(e * 0.4, e * 1.8, color, 8), 0, e * 0.8, 0));
-          stick(g, surf('top', 0, side * Math.min(hs * 0.55, e * 1.1)), blend(U, sideways(side), 0.35), F, e * 0.1);
+          stick(g, topHit(side * Math.min(head ? head.w * 0.3 : hs * 0.55, e * 1.1)), blend(U, sideways(side), 0.35), F, e * 0.1);
         }
         break;
       }
       case 'antenna': {
-        const len = clamp(H * 0.5, 0.12, 0.26) * k;
+        const len = clamp((head ? head.w * 1.1 : H * 0.5), 0.07, 0.26) * k;
         for (const side of [-1, 1]) {
           const g = G(); const end = [0, len, len * 0.2];
           g.add(rod([0, -0.01, 0], end, len * 0.045, color), put(ball(len * 0.12, '#f4c542', 1), ...end));
-          stick(g, surf('top', 0, side * Math.min(hs * 0.35, 0.07)), blend(U, sideways(side), 0.35), F, 0);
+          stick(g, topHit(side * Math.min(head ? head.w * 0.2 : hs * 0.35, 0.07)), blend(U, sideways(side), 0.35), F, 0);
         }
         break;
       }
@@ -197,7 +229,9 @@ export function addLikeness(model, recipe, { ground = true } = {}) {
         const lc = picked || dark;
         const spots = n === 2 ? [[0, -0.45], [0, 0.45]] : [[-0.6, -0.55], [-0.6, 0.55], [0.6, -0.55], [0.6, 0.55]];
         for (const [ff, ss] of spots) {
-          const hit = surf('bottom', ff * hf, ss * hs);
+          // 底面是圓的或很窄時，外側打不到：往中間靠再試
+          let hit = null;
+          for (const t of [1, 0.7, 0.45, 0.25]) { hit = surf('bottom', ff * hf * t, ss * hs * t); if (hit) break; }
           // 腳一律垂直往下，長度要能碰到地面（例如棉花糖的棍子比身體低）
           const l = hit ? Math.max(len, hit.p.y - minY + len * 0.35) : len;
           const g = G();
@@ -212,7 +246,7 @@ export function addLikeness(model, recipe, { ground = true } = {}) {
         for (const side of ['left', 'right']) {
           const g = G(); const end = [0, len * 0.75, -len * 0.55];
           g.add(rod([0, -r, 0], end, r, ac), put(ball(r * 2, ac, 1), ...end));
-          stick(g, surfAtY(side, 0, minY + H * 0.55), outward[side], U, r);
+          stick(g, surfAtY(side, 0, minY + H * (P.bodyY ?? 0.55)), outward[side], U, r);
         }
         break;
       }
@@ -231,7 +265,11 @@ export function addLikeness(model, recipe, { ground = true } = {}) {
             put(ball(s * 0.33, shade(color, -0.08), 1), -s * 0.18, s * 0.36, -s * 0.06, 0, 0, 0, 1, 1, 0.15));
           tilt.rotation.x = 0.7; // 往上張開
           g.add(tilt);
-          stick(g, surfAtY(side, 0, minY + H * 0.68), outward[side], U, s * 0.05);
+          if (P.wings === 'back') {
+            // 站著的人：翅膀從背後長出來，往兩邊張開
+            const sgn = side === 'left' ? -1 : 1;
+            stick(g, surfAtY('back', sgn * hs * 0.25, minY + H * (P.bodyY ?? 0.68)), blend(F.clone().negate(), sideways(sgn), 0.65), U, s * 0.05);
+          } else stick(g, surfAtY(side, 0, minY + H * (P.bodyY ?? 0.68)), outward[side], U, s * 0.05);
         }
         break;
       }
@@ -260,7 +298,8 @@ export function addLikeness(model, recipe, { ground = true } = {}) {
         const s = clamp(Math.min(A.lying ? H : hf * 2, hs * 2) * 1.1, 0.15, 0.35) * k;
         const g = G();
         g.add(put(cone(s * 0.45, s * 1.3, color, 8), 0, s * 0.6, 0), put(cone(s * 0.25, s * 0.8, '#fbd764', 8), 0, s * 0.35, 0));
-        if (A.lying) stick(g, surf('back', 0, 0), F.clone().negate(), U, s * 0.05);
+        if (A.fixed.includes('back')) stick(g, { p: A.anchors.back.p }, A.anchors.back.n, U, s * 0.05); // 手動標過尾端：照標的方向噴
+        else if (A.lying) stick(g, surf('back', 0, 0), F.clone().negate(), U, s * 0.05);
         else stick(g, surf('bottom', 0, 0), U.clone().negate(), F, s * 0.05);
         break;
       }

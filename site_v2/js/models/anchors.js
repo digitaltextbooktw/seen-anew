@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { ANCHOR_FIX } from './anchor-fix.js';
+import { likenessProfile } from './likeness-profiles.js';
 
 export const ANCHOR_NAMES = ['face', 'top', 'back', 'bottom', 'left', 'right'];
 export const ANCHOR_LABELS = { face: '臉', top: '頭頂', back: '尾端', bottom: '底部', left: '左側', right: '右側' };
@@ -67,7 +68,7 @@ export function computeAnchors(model, id, pose) {
   meshes.forEach((m) => box.expandByObject(m));
   const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const fix = ANCHOR_FIX[anchorKey(id, pose)] || ANCHOR_FIX[id] || {};
-  const front = fix.front || guessFront(size);
+  const front = fix.front || likenessProfile(id, pose).front || guessFront(size);
   const { F, U, S } = frameOf(front);
 
   // 物件在 F、S 方向的半長，用外框的角點投影算
@@ -99,6 +100,19 @@ export function computeAnchors(model, id, pose) {
   anchors.left = probe(S.clone(), ys([0.55, 0.45, 0.7, 0.3]).flatMap((y) => [at(0, 0, y), at(hf * 0.3, 0, y)]));
   // 外側朝向用標準方向（表面的法線可能歪向一邊），零件比較整齊
   const out = { face: F, back: F.clone().negate(), top: U, bottom: U.clone().negate(), right: S, left: S.clone().negate() };
+  // 打線都沒碰到（又細又斜的東西）：改用最靠那個方向的頂點
+  const verts = [];
+  const v = new THREE.Vector3();
+  for (const m of meshes) {
+    const pos = m.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) verts.push(v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).clone());
+  }
+  for (const k of ANCHOR_NAMES) {
+    if (anchors[k] || !verts.length) continue;
+    let best = verts[0];
+    for (const p of verts) if (p.dot(out[k]) > best.dot(out[k])) best = p;
+    anchors[k] = { p: best.clone(), n: out[k].clone() };
+  }
   for (const k of ANCHOR_NAMES) {
     if (!anchors[k]) anchors[k] = { p: c.clone().addScaledVector(out[k], k === 'top' || k === 'bottom' ? H / 2 : (k === 'left' || k === 'right' ? hs : hf)), n: out[k].clone(), miss: true };
   }

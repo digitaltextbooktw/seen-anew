@@ -1,6 +1,7 @@
 [
   {
     "asset": "sponge",
+    "pose": "",
     "text": "菜瓜布像一台汽車",
     "result": {
       "kind": "parts",
@@ -29,6 +30,7 @@
   },
   {
     "asset": "sponge",
+    "pose": "",
     "text": "菜瓜布像一隻毛毛的小狗，尾巴翹起來",
     "result": {
       "kind": "parts",
@@ -36,6 +38,12 @@
       "parts": [
         {
           "id": "eyes",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "mouth",
           "count": 0,
           "color": "",
           "size": "medium"
@@ -53,8 +61,8 @@
           "size": "medium"
         },
         {
-          "id": "mouth",
-          "count": 0,
+          "id": "legs",
+          "count": 4,
           "color": "",
           "size": "medium"
         }
@@ -63,10 +71,324 @@
   },
   {
     "asset": "cup",
+    "pose": "",
     "text": "杯子像一個機器人",
     "result": {
       "kind": "parts",
       "target": "機器人",
+      "parts": [
+        {
+          "id": "eyes",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "mouth",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "legs",
+          "count": 2,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "cup",
+    "pose": "",
+    "text": "杯子像一隻水母",
+    "result": {
+      "kind": "parts",
+      "target": "水母",
+      "parts": [
+        {
+          "id": "tentacles",
+          "count": 8,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "apple",
+    "pose": "",
+    "text": "蘋果像一隻小鳥",
+    "result": {
+      "kind": "parts",
+      "target": "小鳥",
+      "parts": [
+        {
+          "id": "eyes",
+          "count": 0,
+          "color": "",
+          "size": "small"
+        },
+        {
+          "id": "mouth",
+          "count": 0,
+          "color": "",
+          "size": "small"
+        },
+        {
+          "id": "wings",
+          "count": 0,
+          "color": "",
+          "size": "small"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "banana",
+    "pose": "",
+    "text": "香蕉像一艘帆船",
+    "result": {
+      "kind": "parts",
+      "target": "帆船",
+      "parts": [
+        {
+          "id": "sail",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "cardboard",
+    "pose": "",
+    "text": "紙箱像一間房子",
+    "result": {
+      "kind": "parts",
+      "target": "房子",
+      "parts": [
+        {
+          "id": "roof",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "windows",
+          "count": 2,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "chimney",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "pencil",
+    "pose": "",
+    "text": "鉛筆像一支火箭",
+    "result": {
+      "kind": "parts",
+      "target": "火箭",
+      "parts": [
+        {
+          "id": "flame",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "cottoncandy",
+    "pose": "",
+    "text": "棉花糖像一隻綿羊",
+    "result": {
+      "kind": "parts",
+      "target": "綿羊",
+      "parts": [
+        {
+          "id": "eyes",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "roundEars",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "legs",
+          "count": 4,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "tail",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "book",
+    "pose": "closed",
+    "text": "書像一隻蝴蝶",
+    "result": {
+      "kind": "parts",
+      "target": "蝴蝶",
+      "parts": [
+        {
+          "id": "wings",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "antenna",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "book",
+    "pose": "open",
+    "text": "書像一隻蝴蝶",
+    "result": {
+      "kind": "parts",
+      "target": "蝴蝶",
+      "parts": [
+        {
+          "id": "antenna",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "eyes",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "cat",
+    "pose": "sit",
+    "text": "貓像一隻小老虎",
+    "result": {
+      "kind": "nofit",
+      "target": "",
+      "parts": []
+    }
+  },
+  {
+    "asset": "dog",
+    "pose": "walk",
+    "text": "狗像一隻恐龍",
+    "result": {
+      "kind": "parts",
+      "target": "恐龍",
+      "parts": [
+        {
+          "id": "spikes",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "person",
+    "pose": "stand",
+    "text": "他像一個天使",
+    "result": {
+      "kind": "parts",
+      "target": "天使",
+      "parts": [
+        {
+          "id": "wings",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "kid",
+    "pose": "run",
+    "text": "小孩像一隻貓咪",
+    "result": {
+      "kind": "parts",
+      "target": "貓咪",
+      "parts": [
+        {
+          "id": "pointyEars",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        },
+        {
+          "id": "tail",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "bus",
+    "pose": "",
+    "text": "公車像一隻毛毛蟲",
+    "result": {
+      "kind": "nofit",
+      "target": "毛毛蟲",
+      "parts": []
+    }
+  },
+  {
+    "asset": "car",
+    "pose": "",
+    "text": "汽車像一架直升機",
+    "result": {
+      "kind": "parts",
+      "target": "直升機",
+      "parts": [
+        {
+          "id": "propeller",
+          "count": 0,
+          "color": "",
+          "size": "medium"
+        }
+      ]
+    }
+  },
+  {
+    "asset": "hospital",
+    "pose": "",
+    "text": "醫院像一個大巨人",
+    "result": {
+      "kind": "parts",
+      "target": "巨人",
       "parts": [
         {
           "id": "eyes",
@@ -96,185 +418,9 @@
     }
   },
   {
-    "asset": "cup",
-    "text": "杯子像一隻水母",
-    "result": {
-      "kind": "parts",
-      "target": "水母",
-      "parts": [
-        {
-          "id": "tentacles",
-          "count": 6,
-          "color": "",
-          "size": "medium"
-        }
-      ]
-    }
-  },
-  {
-    "asset": "apple",
-    "text": "蘋果像一隻小鳥",
-    "result": {
-      "kind": "parts",
-      "target": "小鳥",
-      "parts": [
-        {
-          "id": "wings",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        },
-        {
-          "id": "eyes",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        },
-        {
-          "id": "legs",
-          "count": 2,
-          "color": "",
-          "size": "medium"
-        }
-      ]
-    }
-  },
-  {
-    "asset": "banana",
-    "text": "香蕉像一艘帆船",
-    "result": {
-      "kind": "parts",
-      "target": "帆船",
-      "parts": [
-        {
-          "id": "sail",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        }
-      ]
-    }
-  },
-  {
-    "asset": "cardboard",
-    "text": "紙箱像一間房子",
-    "result": {
-      "kind": "parts",
-      "target": "房子",
-      "parts": [
-        {
-          "id": "roof",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        },
-        {
-          "id": "windows",
-          "count": 2,
-          "color": "",
-          "size": "medium"
-        },
-        {
-          "id": "chimney",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        }
-      ]
-    }
-  },
-  {
-    "asset": "pencil",
-    "text": "鉛筆像一支火箭",
-    "result": {
-      "kind": "parts",
-      "target": "火箭",
-      "parts": [
-        {
-          "id": "flame",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        }
-      ]
-    }
-  },
-  {
-    "asset": "cottoncandy",
-    "text": "棉花糖像一隻綿羊",
-    "result": {
-      "kind": "parts",
-      "target": "綿羊",
-      "parts": [
-        {
-          "id": "eyes",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        },
-        {
-          "id": "roundEars",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        },
-        {
-          "id": "legs",
-          "count": 4,
-          "color": "",
-          "size": "medium"
-        }
-      ]
-    }
-  },
-  {
-    "asset": "book",
-    "text": "書像一隻蝴蝶",
-    "result": {
-      "kind": "parts",
-      "target": "蝴蝶",
-      "parts": [
-        {
-          "id": "wings",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        },
-        {
-          "id": "antenna",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        }
-      ]
-    }
-  },
-  {
-    "asset": "book",
-    "text": "書像一隻蝴蝶",
-    "result": {
-      "kind": "parts",
-      "target": "蝴蝶",
-      "parts": [
-        {
-          "id": "wings",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        },
-        {
-          "id": "antenna",
-          "count": 0,
-          "color": "",
-          "size": "medium"
-        }
-      ]
-    },
-    "pose": "open"
-  },
-  {
-    "asset": "sponge",
-    "text": "菜瓜布像一塊蛋糕",
+    "asset": "chair",
+    "pose": "",
+    "text": "椅子像一隻長頸鹿",
     "result": {
       "kind": "nofit",
       "target": "",
@@ -283,6 +429,17 @@
   },
   {
     "asset": "sponge",
+    "pose": "",
+    "text": "菜瓜布像一塊蛋糕",
+    "result": {
+      "kind": "nofit",
+      "target": "蛋糕",
+      "parts": []
+    }
+  },
+  {
+    "asset": "sponge",
+    "pose": "",
     "text": "菜瓜布像我的心情",
     "result": {
       "kind": "abstract",
@@ -292,6 +449,7 @@
   },
   {
     "asset": "apple",
+    "pose": "",
     "text": "蘋果像宇宙",
     "result": {
       "kind": "abstract",
