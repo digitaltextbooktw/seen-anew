@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { broccoli, toast, baguette, onigiri, donut, apple, banana, cottonCandy, bokChoy } from './food.js';
+import { broccoli, toast, baguette, donut, apple, banana, cottonCandy, bokChoy } from './food.js';
 import { pencil, eraser, ruler, scissors, clip, book } from './stationery.js';
 import { cardboard, cup, toothbrush, sponge, knife, bowl, crown, phone, laptop } from './daily.js';
 import { tree, factory, school, bicycle } from './outdoor.js';
@@ -63,7 +63,6 @@ export const ASSETS = [
   { id: 'fish', name: '魚', cat: 'animal', size: 0.6, build: fish },
   { id: 'scissors', name: '剪刀', cat: 'stationery', size: 0.7, build: scissors, grip: { at: [0, 0.33, 0] } },
   { id: 'sofa', name: '沙發', cat: 'furniture', size: 2.0, build: sofa },
-  { id: 'onigiri', name: '飯糰', cat: 'food', size: 0.5, build: onigiri, grip: { at: [0, 0.1, 0] } },
   { id: 'knife', name: '刀', cat: 'daily', size: 0.7, build: knife, grip: { at: [0, 0, 0], rot: [UP, 0, 0.5] } },
   { id: 'dog', name: '狗', cat: 'animal', size: 1.2, build: dog, poses: [{ id: 'walk', name: '走' }, { id: 'sit', name: '坐' }] },
   { id: 'baguette', name: '長條麵包', cat: 'food', size: 1.0, build: baguette, grip: { at: [-0.7, 0.2, 0], rot: [UP, 0, UP] } },
