@@ -24,3 +24,5 @@ AI_MONTHLY_BUDGET_TWD = "700"
 AI_DAILY_BUDGET_TWD = "150"
 # 每整理一段話預留的額度
 NOTES_MAX_CALL_TWD = "0.3"
+# 發現頁每出一次題預留的額度（送的資料比較多）
+FIND_MAX_CALL_TWD = "0.5"

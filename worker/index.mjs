@@ -94,8 +94,10 @@ async function api(request, env, ctx, url) {
 
   const cap = toMicro(env.AI_MONTHLY_BUDGET_TWD, 'AI_MONTHLY_BUDGET_TWD');
   const dayCap = toMicro(env.AI_DAILY_BUDGET_TWD, 'AI_DAILY_BUDGET_TWD');
-  const cost = toMicro(env.NOTES_MAX_CALL_TWD, 'NOTES_MAX_CALL_TWD');
-  if (cap > 700e6 || dayCap > cap || cost > dayCap) throw new Error('budget out of range');
+  const notesCost = toMicro(env.NOTES_MAX_CALL_TWD, 'NOTES_MAX_CALL_TWD');
+  // 出題送的資料比整理句子多，預留另外算
+  const findCost = toMicro(env.FIND_MAX_CALL_TWD, 'FIND_MAX_CALL_TWD');
+  if (cap > 700e6 || dayCap > cap || notesCost > dayCap || findCost > dayCap) throw new Error('budget out of range');
 
   const now = Date.now();
   const db = env.DB;
@@ -114,7 +116,7 @@ async function api(request, env, ctx, url) {
   const input = find ? validateFindInput(body) : fix ? validateFixInput(body) : validateNotesInput(body);
   if (!input) throw new ApiError(400, 'invalid_input');
 
-  await charge(db, now, cost, cap, dayCap);
+  await charge(db, now, find ? findCost : notesCost, cap, dayCap);
   // Workers 的 fetch 不支援 redirect: 'error'，改成 manual：被轉址時拿到 3xx，當成失敗
   const fetchNoRedirect = (u, init) => fetch(u, { ...init, redirect: 'manual' });
   if (find) {

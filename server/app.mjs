@@ -144,7 +144,7 @@ export async function createApp(config, { notesProvider = openaiNotes, findProvi
         const input = validateFindInput(await jsonBody(req));
         if (!input) throw new ApiError(400, 'invalid_input');
         if (running >= 20) throw new ApiError(429, 'busy');
-        ledger.charge(monthTaipei(now), config.notesCost, config.monthlyCap);
+        ledger.charge(monthTaipei(now), config.findCost, config.monthlyCap);
         running++;
         try {
           let questions;

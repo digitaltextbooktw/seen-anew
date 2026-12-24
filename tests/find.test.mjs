@@ -94,9 +94,11 @@ test('/api/find：AI 出錯或回了不合格的結果，網頁收到失敗，�
   assert.ok(!JSON.stringify(r.data).includes('secret'));
 });
 
-test('/api/find：跟整理句子共用每月額度，用完就停', async (t) => {
-  const f = await fixture(t, () => GOOD, { monthlyCap: 300000 });
+test('/api/find：跟整理句子共用每月額度，出題預扣的比較多，用完就停', async (t) => {
+  assert.equal(readConfig({}).findCost, 500000);
+  const f = await fixture(t, () => GOOD, { monthlyCap: 800000, findCost: 500000 });
   assert.equal((await f.post(INPUT)).status, 200);
+  // 剩 NT$0.3：不夠再出一次題（NT$0.5）
   const second = await f.post(INPUT);
   assert.equal(second.status, 429);
   assert.equal(second.data.error, 'budget_exhausted');
