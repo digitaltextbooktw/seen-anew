@@ -6,7 +6,7 @@ import { resolve, sep, extname } from 'node:path';
 import { Ledger, ApiError } from './ledger.mjs';
 import { openaiNotes, validateNotesInput, validateSentences, openaiFix, validateFixInput, validateFixed } from './notes.mjs';
 import { openaiFind, validateFindInput, validateQuestions } from './find.mjs';
-import { openaiLikeness, validateLikenessInput, validateLikeness, likenessWithoutAi } from './likeness.mjs';
+import { openaiLikeness, validateLikenessInput, validateLikeness, likenessWithoutAi, createLikenessCache } from './likeness.mjs';
 
 const ROOT = fileURLToPath(new URL('../site_v2/', import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
@@ -42,7 +42,7 @@ export function canAutoLogin(config, req) {
 export async function createApp(config, { notesProvider = openaiNotes, findProvider = openaiFind, fixProvider = openaiFix, likenessProvider = openaiLikeness, clock = Date.now } = {}) {
   const ledger = new Ledger(config.dbPath);
   // 像什麼零件：同一個素材、同一句話的結果記起來（全班很多人會寫一樣的），之後不再問 AI、不再扣額度；重開伺服器會清掉
-  const likenessCache = new Map();
+  const likenessCache = createLikenessCache();
   let running = 0; // 正在等 AI 回覆的整理數
   const staticRoot = await realpath(ROOT);
   const index = await readFile(resolve(staticRoot, 'index.html'), 'utf8');
@@ -127,19 +127,17 @@ export async function createApp(config, { notesProvider = openaiNotes, findProvi
         ledger.limit('likeness-class-day', 2000, 86400000, now);
         const input = validateLikenessInput(await jsonBody(req));
         if (!input) throw new ApiError(400, 'invalid_input');
-        const key = `${input.asset}|${input.pose}|${input.text}`;
-        const known = likenessWithoutAi(input) || likenessCache.get(key);
+        const known = likenessWithoutAi(input) || likenessCache.get(input);
         if (known) { send(res, 200, known); return; }
         if (running >= 20) throw new ApiError(429, 'busy');
         ledger.charge(monthTaipei(now), config.likenessCost, config.monthlyCap);
         running++;
         try {
-          let result;
-          try { result = validateLikeness(await likenessProvider(input, config), input); }
+          let raw, result;
+          try { raw = await likenessProvider(input, config); result = validateLikeness(raw, input); }
           catch { result = null; }
           if (!result) throw new ApiError(503, 'unavailable');
-          if (likenessCache.size >= 500) likenessCache.delete(likenessCache.keys().next().value);
-          likenessCache.set(key, result);
+          likenessCache.put(input, raw, result);
           send(res, 200, result);
         } finally { running--; }
         return;

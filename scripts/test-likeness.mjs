@@ -2,6 +2,7 @@
 // 用法：node --env-file=.env scripts/test-likeness.mjs            全部跑一次
 //       node --env-file=.env scripts/test-likeness.mjs --repeat 3  每句問三次，看同一句的結果穩不穩（只跑預期要加零件的前 30 句）
 //       node --env-file=.env scripts/test-likeness.mjs --group 抽象  只跑某一組
+//       node --env-file=.env scripts/test-likeness.mjs --match 船,恐龍  只跑句子裡有這些字的
 //       node --env-file=.env scripts/test-likeness.mjs --sample 40  每隔幾句抽一句，共約 40 句（改了提示或上限後先用這個，不會改 results.json）
 import { writeFile } from 'node:fs/promises';
 import { openaiLikeness, validateLikeness, validateLikenessInput } from '../server/likeness.mjs';
@@ -9,6 +10,7 @@ import { CASES } from './likeness-cases.mjs';
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
 const repeat = Number(arg('repeat') || 1), group = arg('group'), sampleN = Number(arg('sample') || 0);
+const match = arg('match')?.split(',');
 const config = { apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_MODEL || 'gpt-5.4-mini-2026-03-17' };
 const usage = { calls: 0, input: 0, output: 0, maxOutput: 0, incomplete: 0 };
 const counting = async (url, init) => {
@@ -69,11 +71,11 @@ if (repeat > 1) {
   });
   console.log(`\n${sample.length} 句各問 ${repeat} 次：每次零件完全一樣 ${stable} 句；有時變形有時不變形 ${flips} 句`);
 } else {
-  const picked = CASES.filter((c) => !group || c.group === group);
+  const picked = CASES.filter((c) => (!group || c.group === group) && (!match || match.some((m) => c.text.includes(m))));
   const cases = sampleN ? picked.filter((_, i) => i % Math.ceil(picked.length / sampleN) === 0) : picked;
   const answers = await pool(cases, ask);
   const rows = cases.map((c, i) => ({ ...c, ...answers[i], note: judge(c, answers[i]) }));
-  if (!group && !sampleN) await writeFile(new URL('../site_v2/lab/results.json', import.meta.url), JSON.stringify(rows, null, 1) + '\n');
+  if (!group && !sampleN && !match) await writeFile(new URL('../site_v2/lab/results.json', import.meta.url), JSON.stringify(rows, null, 1) + '\n');
   let last = '';
   for (const r of rows) {
     if (r.group !== last) { console.log(`\n── ${r.group} ──`); last = r.group; }

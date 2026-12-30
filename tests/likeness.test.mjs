@@ -183,3 +183,36 @@ test('/api/likeness：沒有零件可加的素材不問 AI、不扣額度', asyn
   // 額度還在，夠問一次
   assert.equal((await f.post(sponge)).status, 200);
 });
+
+test('記住結果的索引包含物件名稱：別人送假的名稱不會蓋掉正常的結果', async (t) => {
+  const f = await fixture(t, (input) => (input.object === '菜瓜布' ? CAR : answer('thing', [])));
+  const fake = await f.post({ ...sponge, object: '假的名稱' });
+  assert.equal(fake.data.kind, 'nofit');
+  const real = await f.post(sponge);
+  assert.equal(real.data.kind, 'parts');
+  assert.equal(f.calls(), 2);
+});
+
+test('會變形的類別卻沒挑到零件：前兩次不記，第三次才記住', async (t) => {
+  const f = await fixture(t, () => answer('vehicle', []));
+  for (let i = 0; i < 4; i++) assert.equal((await f.post(sponge)).data.kind, 'nofit');
+  assert.equal(f.calls(), 3);
+});
+
+test('太陽的光芒一律是金黃色', () => {
+  const apple = { asset: 'apple', pose: '', object: '蘋果', text: '蘋果像太陽' };
+  const r = validateLikeness({ target: '太陽', category: 'flower', without: [], parts: [part('petals')] }, apple);
+  assert.equal(r.parts[0].color, '#f6b93b');
+});
+
+test('生物只挑到臉：先不記住，下一個人問到比較完整的就記那個', async (t) => {
+  let n = 0;
+  const faceOnly = answer('creature', [part('eyes'), part('mouth')]);
+  const full = answer('creature', [part('eyes'), part('mouth'), part('legs', { count: 4 }), part('tail')]);
+  const f = await fixture(t, () => (++n === 1 ? faceOnly : full));
+  const turtle = { ...sponge, text: '菜瓜布像烏龜' };
+  assert.equal((await f.post(turtle)).data.parts.length, 2);
+  assert.equal((await f.post(turtle)).data.parts.length, 4);
+  assert.equal((await f.post(turtle)).data.parts.length, 4);
+  assert.equal(f.calls(), 2);
+});

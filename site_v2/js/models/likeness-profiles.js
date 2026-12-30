@@ -21,6 +21,7 @@
  *   wingScale、tailScale 翅膀、尾巴的大小倍率。
  *   wings  'back' 表示翅膀從背後長出來（站著的人）。
  *   rocket false 表示可以噴火但不加火箭尾翼（車子、斜放的鉛筆）。
+ *   earColor 'body' 表示耳朵用本體的顏色（書的頂面是白色的書頁，耳朵要跟封面同色）；沒寫就跟接上去的那一塊同色。
  *   thin   true 表示薄殼、裡面是空的（空碗）：零件貼在表面，不往裡插。
  *   upright true 表示方盒形的東西：平常頭在長邊的一端（像車、像狗），
  *          只加臉和手腳、像一個站著的角色時（海綿寶寶、機器人），臉改放在最寬的那一面。
@@ -72,7 +73,7 @@ export const PROFILES = {
   ruler: { front: X, face: 'side', add: ['planeWings'], no: ['wheels', 'headlights', 'spikes', 'tentacles', 'leaves', 'roundEars', 'pointyEars', 'horns', 'antenna', 'arms', 'propeller'] },
   scissors: { only: [] },
   clip: { only: [] },
-  book: { front: Z, no: ['wheels', 'headlights', 'fins', 'tentacles', 'leaves', 'sail', 'spikes', 'propeller', 'flame'] },
+  book: { front: Z, earColor: 'body', no: ['wheels', 'headlights', 'fins', 'tentacles', 'leaves', 'sail', 'spikes', 'propeller', 'flame'] },
   'book:open': { front: Z, only: [...FACE, 'antenna', 'legs', 'tail'], has: '左右兩片攤開的書頁（像一對翅膀）' },
 
   // 日用品

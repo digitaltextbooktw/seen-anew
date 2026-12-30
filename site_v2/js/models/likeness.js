@@ -117,7 +117,15 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
     return hit || (!a && !b && !anchor.miss ? { p: anchor.p.clone(), n: o.clone() } : null);
   };
   /** 從正下方往上打線，位置從本體的中心線算起（腳、觸手用；底部接點是最低那一段的中心，甜甜圈、攤開的書會偏到一邊） */
-  const under = (a, b) => cast(meshes, A.center.clone().setY(minY - 2).addScaledVector(F, a).addScaledVector(S, b), U);
+  const under = (a, b) => {
+    // 線剛好打在兩片三角形的接縫上會穿過去（甜甜圈正中間那一圈）：旁邊再打兩條，取最低的那個
+    let best = null;
+    for (const e of [0, 0.007, -0.007]) {
+      const h = cast(meshes, A.center.clone().setY(minY - 2).addScaledVector(F, a + e).addScaledVector(S, b + e), U);
+      if (h && (!best || h.p.y < best.p.y)) best = h;
+    }
+    return best;
+  };
   /** 兩側、正面在高度 y 打線；沒碰到就往接點的高度移，再試幾次 */
   const surfAtY = (k, a, y) => {
     for (let i = 0; i < 4; i++) {
@@ -250,7 +258,7 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
         const earColors = earHits.map((h) => h?.color).filter(Boolean).sort((a, b) => (areas.get(b) || 0) - (areas.get(a) || 0));
         stickAll([-1, 1].map((side, i) => {
           const hit = earHits[i];
-          const ec = picked || earColors[0] || tint;
+          const ec = picked || (P.earColor === 'body' ? tint : earColors[0]) || tint;
           const g = part.id === 'roundEars' ? art.roundEar(e, ec, shade(ec, 0.2)) : art.pointyEar(e, ec, shade(ec, 0.2));
           return [g, hit, blend(U, sideways(side), 0.25), F, e * 0.15];
         }));

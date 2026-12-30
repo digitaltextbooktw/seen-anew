@@ -7,12 +7,12 @@
  */
 import { openaiNotes, validateNotesInput, validateSentences, openaiFix, validateFixInput, validateFixed } from '../server/notes.mjs';
 import { openaiFind, validateFindInput, validateQuestions } from '../server/find.mjs';
-import { openaiLikeness, validateLikenessInput, validateLikeness, likenessWithoutAi } from '../server/likeness.mjs';
+import { openaiLikeness, validateLikenessInput, validateLikeness, likenessWithoutAi, createLikenessCache } from '../server/likeness.mjs';
 
 const MODEL = 'gpt-5.4-mini-2026-03-17';
 const MAX_BODY = 4096;
 // 像什麼零件：同一個素材、同一句話的結果記在這個執行個體裡，再問就不扣額度（執行個體換掉會清空，只是省一點）
-const likenessCache = new Map();
+const likenessCache = createLikenessCache();
 
 class ApiError extends Error {
   constructor(status, code) { super(code); this.status = status; this.code = code; }
@@ -125,9 +125,8 @@ async function api(request, env, ctx, url) {
   const body = await readJson(request);
   const input = find ? validateFindInput(body) : fix ? validateFixInput(body) : likeness ? validateLikenessInput(body) : validateNotesInput(body);
   if (!input) throw new ApiError(400, 'invalid_input');
-  const likenessKey = likeness ? `${input.asset}|${input.pose}|${input.text}` : '';
   // 沒有零件可加的素材、問過的句子：不問 AI，也不扣額度
-  const likenessKnown = likeness ? likenessWithoutAi(input) || likenessCache.get(likenessKey) : null;
+  const likenessKnown = likeness ? likenessWithoutAi(input) || likenessCache.get(input) : null;
   if (likenessKnown) return json(200, likenessKnown);
 
   await charge(db, now, find ? findCost : likeness ? likenessCost : notesCost, cap, dayCap);
@@ -141,12 +140,11 @@ async function api(request, env, ctx, url) {
     return json(200, questions);
   }
   if (likeness) {
-    let result = null;
-    try { result = validateLikeness(await openaiLikeness(input, { apiKey: env.OPENAI_API_KEY, model: MODEL }, fetchNoRedirect), input); }
+    let raw, result = null;
+    try { raw = await openaiLikeness(input, { apiKey: env.OPENAI_API_KEY, model: MODEL }, fetchNoRedirect); result = validateLikeness(raw, input); }
     catch { result = null; }
     if (!result) throw new ApiError(503, 'unavailable');
-    if (likenessCache.size >= 500) likenessCache.delete(likenessCache.keys().next().value);
-    likenessCache.set(likenessKey, result);
+    likenessCache.put(input, raw, result);
     return json(200, result);
   }
   if (fix) {

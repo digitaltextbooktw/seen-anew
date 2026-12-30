@@ -15,7 +15,7 @@ import { openaiJson } from './notes.mjs';
 import { LIKENESS_PARTS, LIKENESS_SIZES } from '../site_v2/js/models/likeness-parts.js';
 import { PROFILES, likenessProfile, allowedParts, resolveParts } from '../site_v2/js/models/likeness-profiles.js';
 
-export const LIKENESS_PROMPT_VERSION = 'likeness-v6';
+export const LIKENESS_PROMPT_VERSION = 'likeness-v8';
 /** 會變形的類別 */
 const SHAPED = ['creature', 'vehicle', 'building', 'flower'];
 /** 不變形、算抽象的類別；其餘不變形的都算 nofit */
@@ -60,6 +60,8 @@ export function validateLikeness(value, input) {
       size: SIZES.includes(p.size) ? p.size : 'medium',
     });
   }
+  // 太陽的光芒用花瓣畫，一律是金黃色（花瓣預設是粉紅色，AI 有時忘了填顏色）
+  if (target.includes('太陽')) for (const p of parts) if (p.id === 'petals') p.color = '#f6b93b';
   // 先拿掉搶同一個位置的，再限制數量
   const kept = resolveParts(input.asset, input.pose, parts).slice(0, MAX_PARTS);
   return kept.length ? { kind: 'parts', target, parts: kept } : { kind: 'nofit', target, parts: [] };
@@ -89,8 +91,8 @@ const instructions = (ids, has) => `國小學生看著一個物件，寫下它�
 
 4. parts：category 是 creature、vehicle、building、flower 時，從下面的清單把 target 有的部位挑出來。其他類別一律給空陣列。
 - 只挑 target 真的有的部位。清單裡找不到 target 的任何部位時給空陣列，不要拿不相干的零件湊數。
-- 先挑最有代表性的：車子挑輪子，鳥挑鳥嘴和翅膀，魚挑魚鰭，房子挑屋頂，花挑花瓣，火箭挑噴火和火箭尾翼，飛機挑機翼，天使挑翅膀和光環。
-- creature：清單裡有眼睛就一定挑眼睛，再挑嘴巴或鳥嘴，然後才是耳朵、腳、尾巴。
+- 先挑最有代表性的：車子挑輪子，船挑船帆，鳥挑鳥嘴和翅膀，魚挑魚鰭，房子挑屋頂，花挑花瓣，火箭挑噴火和火箭尾翼，飛機挑機翼，天使挑翅膀和光環，恐龍和刺蝟挑刺，螞蟻、瓢蟲這些昆蟲挑觸角和六隻腳。
+- creature：清單裡有眼睛就一定挑眼睛，再挑嘴巴或鳥嘴。target 有腳、清單裡也有腳就挑腳；target 有尾巴、清單裡也有尾巴就挑尾巴；耳朵、角、翅膀是 target 明顯的特徵時也挑。只挑臉會認不出是哪一種動物。
 - 通常挑 2 到 4 個，最多 ${MAX_PARTS} 個；清單裡只找得到一個也照樣挑。
 - 同一個位置只挑一種：輪子、腳、觸手擇一；圓耳朵、尖耳朵、角擇一；嘴巴、鳥嘴擇一；翅膀、機翼擇一；船帆、螺旋槳、葉子、魚鰭、刺擇一。
 - without 裡的部位不挑。
@@ -121,6 +123,34 @@ const schema = (ids) => ({
     },
   },
 });
+
+/**
+ * 記住問過的結果：同一個素材、同一句話再問就不用問 AI、不用扣額度（全班很多人會寫一樣的）。
+ * 索引包含送給 AI 的每一個欄位（物件名稱是網頁送來的，也要算進去，別人才沒辦法用假的名稱蓋掉正常的結果）。
+ * AI 偶爾會挑得太少：分到會變形的類別卻沒挑到零件（「像船」漏掉船帆），或生物只挑了臉（「像烏龜」漏掉腳和尾巴）。
+ * 這種結果前兩次先不記，讓下一個人再問一次；問到第三次，記住三次裡零件最多的那個。挑得夠的結果第一次就記住。
+ */
+const FACE_PARTS = ['eyes', 'mouth', 'beak'];
+export function createLikenessCache(max = 500) {
+  const kept = new Map(), thin = new Map();
+  const keyOf = (input) => JSON.stringify([input.asset, input.pose, input.object, input.text]);
+  const keep = (key, result) => { if (kept.size >= max) kept.delete(kept.keys().next().value); kept.set(key, result); thin.delete(key); };
+  return {
+    get: (input) => kept.get(keyOf(input)) || null,
+    put(input, raw, result) {
+      const key = keyOf(input);
+      const shaped = plain(raw) && SHAPED.includes(raw.category);
+      const tooFew = shaped && (result.kind === 'nofit' || (raw.category === 'creature' && result.parts.every((p) => FACE_PARTS.includes(p.id))));
+      if (!tooFew) { keep(key, result); return; }
+      const seen = thin.get(key) || { n: 0, best: result };
+      seen.n++;
+      if (result.parts.length > seen.best.parts.length) seen.best = result;
+      if (seen.n >= 3) { keep(key, seen.best); return; }
+      if (thin.size >= max) thin.delete(thin.keys().next().value);
+      thin.set(key, seen);
+    },
+  };
+}
 
 /** 這個素材沒有可以加的零件（椅子、剪刀）：不用問 AI、不用扣額度，直接回這個結果；有零件可加時回傳 null */
 export function likenessWithoutAi(input) {

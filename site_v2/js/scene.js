@@ -201,7 +201,7 @@ function stickerMap(type) {
    所以畫的時候把貼紙往鏡頭方向挪一點（bias，單位是裁剪空間的深度），
    它就一直浮在自己貼的那個面前面；背面的貼紙隔著整個物件，照樣被擋住。 */
 function stickerMaterial(type) {
-  const mat = new THREE.MeshBasicMaterial({ map: stickerMap(type), transparent: true, alphaTest: 0.02, depthWrite: false, side: THREE.DoubleSide });
+  const mat = new THREE.MeshBasicMaterial({ map: stickerMap(type), transparent: true, alphaTest: 0.02, depthWrite: false }); // 只畫正面：轉到背面的貼紙不會從杯口透出來
   mat.userData.bias = { value: 0 };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBias = mat.userData.bias;
@@ -241,6 +241,7 @@ function createWorld() {
   let light = 1;
 
   /** host：貼紙貼在哪個模型上（手上的物件是那個物件自己）；模型加了腳、輪子被抬高時，貼紙跟著抬 */
+  const _ws = new THREE.Vector3();
   function applySticker(node, st, host = node.model) {
     const n = new THREE.Vector3(...st.n).normalize();
     st.node.position.set(st.p[0], st.p[1] + (host.userData.lift || 0), st.p[2]).addScaledVector(n, 0.012);
@@ -249,7 +250,9 @@ function createWorld() {
     st.node.scale.setScalar(st.s);
     // 往鏡頭挪「貼紙寬度的一半」左右；正交鏡頭的深度範圍是 400 個單位
     const face = st.node.children[0];
-    if (face && face.material.userData.bias) face.material.userData.bias.value = (0.2 * st.s * node.wrap.scale.x * 2) / 400;
+    // 手上的物件比拿著它的人小很多，要照物件自己在畫面上的大小算
+    host.updateWorldMatrix(true, false);
+    if (face && face.material.userData.bias) face.material.userData.bias.value = (0.2 * st.s * host.getWorldScale(_ws).x * 2) / 400;
   }
 
   function refresh(node) {
@@ -274,6 +277,8 @@ function createWorld() {
       const sn = node.stickers.get(st.id);
       if (sn) applySticker(node, { ...st, node: sn });
     });
+    // 手上物件的貼紙：大小跟著拿的人變，往鏡頭挪的距離要重算
+    (node.heldStickers || []).forEach(({ st, sn, item }) => applySticker(node, { ...st, node: sn }, item));
     castShadow(node);
   }
 
@@ -424,10 +429,12 @@ function createWorld() {
     node.wrap.add(node.model);
     fillShadow(node.shadow, node.model, shadowMat);
     // 手上物件原本貼的貼紙照樣畫出來（只顯示，選不到）
+    node.heldStickers = [];
     Object.entries(node.model.userData.held).forEach(([k, item]) => {
       (node.data.held[k].stickers || []).forEach((st) => {
         const sn = buildSticker(st.type);
         item.add(sn);
+        node.heldStickers.push({ st, sn, item });
         applySticker(node, { ...st, node: sn }, item);
       });
     });
@@ -1310,6 +1317,28 @@ export function createSceneEditor(stage, { el, onChange }) {
   /* --- 像什麼零件：名牌寫了像什麼，就請 AI 挑零件接到物件上 --- */
 
   const likeTimers = new Map();
+  const likeWaiting = new Set(); // 正在等 AI 挑零件的物件：等的時候輕輕縮放
+  const likePops = new Map();    // 零件剛接上的物件 → 開始的時間：彈一下
+
+  /** 等待和接上零件的動態。不用文字：物件自己動，學生就知道它正在變 */
+  function animateLike(now) {
+    if (stage.reduced) return;
+    likeWaiting.forEach((id) => {
+      const n = world.nodes.get(id);
+      if (n) n.model.scale.setScalar(1 + 0.035 * Math.sin(now * 9));
+    });
+    likePops.forEach((t0, id) => {
+      const n = world.nodes.get(id);
+      const p = (now - t0) / 0.35;
+      if (!n || p >= 1) { if (n) n.model.scale.setScalar(1); likePops.delete(id); return; }
+      n.model.scale.setScalar(1 + 0.14 * Math.sin(p * Math.PI) * (1 - p));
+    });
+  }
+  function stopWaiting(id) {
+    if (!likeWaiting.delete(id)) return;
+    const n = world.nodes.get(id);
+    if (n) n.model.scale.setScalar(1);
+  }
   const likeSeen = new Map(); // 這次開網頁問過的：素材、姿勢、名牌 → 結果
 
   /** 名牌停下來一會兒才問，打到一半的字不送 */
@@ -1347,8 +1376,10 @@ export function createSceneEditor(stage, { el, onChange }) {
     if (!result) {
       await refreshSession();
       if (!apiState.enabled || !apiState.signedIn) return;
+      likeWaiting.add(id);
       try { result = await likeParts({ asset: o.assetId, pose: o.pose || '', object: getAsset(o.assetId).name, text: `像${text}` }); }
       catch { return; }
+      finally { stopWaiting(id); }
       likeSeen.set(key, result);
     }
     // 等的時候名牌又改了、姿勢換了、物件不在了：這次的結果不用
@@ -1356,6 +1387,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     if (!now || `${now.assetId}|${now.pose || ''}|${(now.as || '').trim()}` !== key) return;
     now.likeFor = text;
     applyLike(now, result.kind === 'parts' && result.parts.length ? result.parts : null);
+    if (now.like) likePops.set(id, performance.now() / 1000);
   }
 
   function onToolsInput(ev) {
@@ -1522,6 +1554,7 @@ export function createSceneEditor(stage, { el, onChange }) {
   return {
     keepsLook: true,
     update() {
+      animateLike(performance.now() / 1000);
       if (peek) return;
       syncTags();
       const t = target();
@@ -1584,6 +1617,8 @@ export function createSceneEditor(stage, { el, onChange }) {
       clearTimeout(nameTimer);
       likeTimers.forEach((t) => clearTimeout(t));
       likeTimers.clear();
+      likeWaiting.clear();
+      likePops.clear();
       if (peek) endPeek();
       store.project(asset.id).scene = data;
       store.save();
