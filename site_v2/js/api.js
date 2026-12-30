@@ -56,6 +56,13 @@ export async function fixSpoken(input) {
   return data.texts;
 }
 
+/** 像什麼零件：{ asset, pose, object, text: '像汽車' } → { kind: 'parts' | 'nofit' | 'abstract', target, parts: [{ id, count, color, size }] } */
+export async function likeParts(input) {
+  const data = await request('likeness', { method: 'POST', body: input });
+  if (!['parts', 'nofit', 'abstract'].includes(data.kind) || !Array.isArray(data.parts)) throw new Error('unavailable');
+  return data;
+}
+
 /** 回答交給 AI 整理：{ asset, item: 'shape/color', text, fix } → [{ text, item }] */
 export async function tidyNotes(input) {
   const data = await request('notes', { method: 'POST', body: input });

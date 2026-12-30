@@ -1,14 +1,18 @@
 /**
- * Cloudflare Worker：提供 site_v2 網頁，以及三個 AI 功能：/api/notes（整理觀察句子）、/api/find（發現步驟出題）、/api/fix（發現步驟修語音的字）。
+ * Cloudflare Worker：提供 site_v2 網頁，以及四個 AI 功能：/api/notes（整理觀察句子）、/api/find（發現步驟出題）、/api/fix（發現步驟修語音的字）、
+ * /api/likeness（像什麼零件）。
  * 不用登入；OpenAI 金鑰存在 Worker 的 secret，網頁拿不到。
- * 防亂用：只開放這三種用途、模型和提示寫死、每個連線來源限頻率、每天和每月花費上限存在 D1（重新部署不歸零）。
+ * 防亂用：只開放這四種用途、模型和提示寫死、每個連線來源限頻率、每天和每月花費上限存在 D1（重新部署不歸零）。
  * Origin 和 X-Requested-With 只擋別的網站借用，擋不住直接寫程式呼叫；真正的防線是花費上限。
  */
 import { openaiNotes, validateNotesInput, validateSentences, openaiFix, validateFixInput, validateFixed } from '../server/notes.mjs';
 import { openaiFind, validateFindInput, validateQuestions } from '../server/find.mjs';
+import { openaiLikeness, validateLikenessInput, validateLikeness, likenessWithoutAi } from '../server/likeness.mjs';
 
 const MODEL = 'gpt-5.4-mini-2026-03-17';
 const MAX_BODY = 4096;
+// 像什麼零件：同一個素材、同一句話的結果記在這個執行個體裡，再問就不扣額度（執行個體換掉會清空，只是省一點）
+const likenessCache = new Map();
 
 class ApiError extends Error {
   constructor(status, code) { super(code); this.status = status; this.code = code; }
@@ -85,7 +89,8 @@ async function api(request, env, ctx, url) {
   }
   const find = url.pathname === '/api/find';
   const fix = url.pathname === '/api/fix';
-  if (url.pathname !== '/api/notes' && !find && !fix) throw new ApiError(404, 'not_found');
+  const likeness = url.pathname === '/api/likeness';
+  if (url.pathname !== '/api/notes' && !find && !fix && !likeness) throw new ApiError(404, 'not_found');
   if (request.method !== 'POST') throw new ApiError(405, 'method_not_allowed');
   // 只接受從這個網站自己的網頁送出的請求
   if (request.headers.get('origin') !== url.origin || request.headers.get('x-requested-with') !== 'xiangshenme') throw new ApiError(403, 'forbidden');
@@ -97,7 +102,9 @@ async function api(request, env, ctx, url) {
   const notesCost = toMicro(env.NOTES_MAX_CALL_TWD, 'NOTES_MAX_CALL_TWD');
   // 出題送的資料比整理句子多，預留另外算
   const findCost = toMicro(env.FIND_MAX_CALL_TWD, 'FIND_MAX_CALL_TWD');
-  if (cap > 700e6 || dayCap > cap || notesCost > dayCap || findCost > dayCap) throw new Error('budget out of range');
+  // 像什麼零件：一次請求最多問兩次，預留另外算；沒設定時這個用途不開
+  const likenessCost = likeness ? toMicro(env.LIKENESS_MAX_CALL_TWD, 'LIKENESS_MAX_CALL_TWD') : 0;
+  if (cap > 700e6 || dayCap > cap || notesCost > dayCap || findCost > dayCap || likenessCost > dayCap) throw new Error('budget out of range');
 
   const now = Date.now();
   const db = env.DB;
@@ -106,6 +113,9 @@ async function api(request, env, ctx, url) {
   if (find) {
     await limit(db, `find-minute:${ip}`, 6, 60000, now);
     await limit(db, `find-day:${ip}`, 80, 86400000, now);
+  } else if (likeness) {
+    await limit(db, `likeness-minute:${ip}`, 12, 60000, now);
+    await limit(db, `likeness-day:${ip}`, 150, 86400000, now);
   } else {
     await limit(db, `notes-minute:${ip}`, 20, 60000, now);
     await limit(db, `notes-day:${ip}`, 300, 86400000, now);
@@ -113,10 +123,14 @@ async function api(request, env, ctx, url) {
   if (Math.random() < 0.02) ctx.waitUntil(db.prepare('DELETE FROM rates WHERE expires <= ?1').bind(now).run());
 
   const body = await readJson(request);
-  const input = find ? validateFindInput(body) : fix ? validateFixInput(body) : validateNotesInput(body);
+  const input = find ? validateFindInput(body) : fix ? validateFixInput(body) : likeness ? validateLikenessInput(body) : validateNotesInput(body);
   if (!input) throw new ApiError(400, 'invalid_input');
+  const likenessKey = likeness ? `${input.asset}|${input.pose}|${input.text}` : '';
+  // 沒有零件可加的素材、問過的句子：不問 AI，也不扣額度
+  const likenessKnown = likeness ? likenessWithoutAi(input) || likenessCache.get(likenessKey) : null;
+  if (likenessKnown) return json(200, likenessKnown);
 
-  await charge(db, now, find ? findCost : notesCost, cap, dayCap);
+  await charge(db, now, find ? findCost : likeness ? likenessCost : notesCost, cap, dayCap);
   // Workers 的 fetch 不支援 redirect: 'error'，改成 manual：被轉址時拿到 3xx，當成失敗
   const fetchNoRedirect = (u, init) => fetch(u, { ...init, redirect: 'manual' });
   if (find) {
@@ -125,6 +139,15 @@ async function api(request, env, ctx, url) {
     catch { questions = null; }
     if (!questions) throw new ApiError(503, 'unavailable');
     return json(200, questions);
+  }
+  if (likeness) {
+    let result = null;
+    try { result = validateLikeness(await openaiLikeness(input, { apiKey: env.OPENAI_API_KEY, model: MODEL }, fetchNoRedirect), input); }
+    catch { result = null; }
+    if (!result) throw new ApiError(503, 'unavailable');
+    if (likenessCache.size >= 500) likenessCache.delete(likenessCache.keys().next().value);
+    likenessCache.set(likenessKey, result);
+    return json(200, result);
   }
   if (fix) {
     let texts = null;

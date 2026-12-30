@@ -7,6 +7,8 @@ import { classroomBackdrop } from './models/classroom.js';
 import { ICON, STICKER_ICON } from './icons.js';
 import { SUN, planarShadow, shadowMaterial, fillShadow } from './shadow.js';
 import { CHARACTER_EYES, eyeSvg, eyeScale, hiddenEyesFor, eyeIcon } from './data/eyes.js';
+import { PROFILES, allowedParts } from './models/likeness-profiles.js';
+import { apiState, refreshSession, likeParts } from './api.js';
 
 const BASE = 2.1;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -950,7 +952,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     const k = !held.r ? 'r' : !held.l ? 'l' : null;
     if (!k) return;
     data.objects = data.objects.filter((x) => x !== o);
-    held[k] = { assetId: o.assetId, pose: o.pose, scale: o.scale, rotY: o.rotY, stickers: o.stickers, as: o.as || '', like: o.like };
+    held[k] = { assetId: o.assetId, pose: o.pose, scale: o.scale, rotY: o.rotY, stickers: o.stickers, as: o.as || '', like: o.like, likeFor: o.likeFor };
     world.load(stage, data);
     renderTools();
     commit();
@@ -964,7 +966,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     const side = k === 'r' ? 1 : -1;
     const reach = getAsset(n.data.assetId).size * BASE * n.data.scale * 0.35 + 0.4;
     data.objects.push({
-      uid: uid(), assetId: h.assetId, pose: h.pose || null, scale: h.scale || 1, rotY: h.rotY ?? 0.4, stickers: h.stickers || [], as: h.as || '', like: h.like,
+      uid: uid(), assetId: h.assetId, pose: h.pose || null, scale: h.scale || 1, rotY: h.rotY ?? 0.4, stickers: h.stickers || [], as: h.as || '', like: h.like, likeFor: h.likeFor,
       x: clamp(n.data.x + side * reach * Math.cos(n.data.rotY), -stage.viewW / 2, stage.viewW / 2),
       z: clamp(n.data.z - side * reach * Math.sin(n.data.rotY) + 0.3, -7.5, 8.5),
     });
@@ -976,12 +978,15 @@ export function createSceneEditor(stage, { el, onChange }) {
   function setPose(p) {
     const n = node();
     if (!n) return;
+    const before = allowedParts(n.data.assetId, n.data.pose).join();
     n.data.pose = p;
     delete n.data.joints;
     world.setModel(n);
     world.refresh(n);
     renderTools();
     commit();
+    // 新姿勢能加的零件不一樣（書攤開）：照新的姿勢重新挑
+    if (allowedParts(n.data.assetId, p).join() !== before) { delete n.data.likeFor; void syncLike(n.data.uid); }
   }
 
   /* --- 從物件的位置看 --- */
@@ -1255,9 +1260,10 @@ export function createSceneEditor(stage, { el, onChange }) {
     } else if (sub === 'hold' && a.hands) {
       const held = n.data.held || {};
       const full = held.l && held.r;
-      const item = (id, attr, on) => `<button type="button" class="pose${on ? ' on' : ''}" aria-pressed="${on}" ${attr}${!on && full ? ' disabled' : ''}><img src="${thumb(id)}" alt=""><span>${esc(getAsset(id).name)}</span></button>`;
-      row = ['r', 'l'].filter((k) => held[k]).map((k) => item(held[k].assetId, `data-drop="${k}"`, true)).join('')
-        + data.objects.filter((o) => o.uid !== n.data.uid && canHold(o)).map((o) => item(o.assetId, `data-take="${o.uid}"`, false)).join('');
+      // 縮圖畫出物件現在的樣子（姿勢、像什麼零件），場景裡有兩個一樣的素材時才分得出來
+      const item = (o, attr, on) => `<button type="button" class="pose${on ? ' on' : ''}" aria-pressed="${on}" ${attr}${!on && full ? ' disabled' : ''}><img src="${thumb(o.assetId, o.pose || undefined, likeOf(o))}" alt=""><span>${esc(getAsset(o.assetId).name)}</span></button>`;
+      row = ['r', 'l'].filter((k) => held[k]).map((k) => item(held[k], `data-drop="${k}"`, true)).join('')
+        + data.objects.filter((o) => o.uid !== n.data.uid && canHold(o)).map((o) => item(o, `data-take="${o.uid}"`, false)).join('');
     } else if (sub === 'sticker' && !hasFace(a)) {
       row = stickerRow(n);
     }
@@ -1301,6 +1307,57 @@ export function createSceneEditor(stage, { el, onChange }) {
 
   let nameTimer = 0;
 
+  /* --- 像什麼零件：名牌寫了像什麼，就請 AI 挑零件接到物件上 --- */
+
+  const likeTimers = new Map();
+  const likeSeen = new Map(); // 這次開網頁問過的：素材、姿勢、名牌 → 結果
+
+  /** 名牌停下來一會兒才問，打到一半的字不送 */
+  function scheduleLike(id) {
+    clearTimeout(likeTimers.get(id));
+    likeTimers.set(id, setTimeout(() => { likeTimers.delete(id); void syncLike(id); }, 1500));
+  }
+
+  /** 把物件的零件換成 parts（null 是拿掉）；一件都接不上就當成沒有 */
+  function applyLike(o, parts) {
+    if (parts) o.like = { parts }; else delete o.like;
+    const n = world.nodes.get(o.uid);
+    if (n) {
+      world.setModel(n);
+      if (o.like && !n.model.userData.likePlaced) { delete o.like; world.setModel(n); }
+      world.refresh(n);
+      // 正在打名牌時不重畫工具列，輸入框才不會跳掉
+      if (sel && sel.uid === o.uid && !(document.activeElement && document.activeElement.matches('.as-input'))) renderTools();
+      commit();
+    } else {
+      store.save();
+    }
+  }
+
+  async function syncLike(id) {
+    const find = () => data && data.objects.find((x) => x.uid === id);
+    const o = find();
+    if (!o) return;
+    const text = (o.as || '').trim();
+    if ((o.likeFor || '') === text) return;
+    if (!text) { delete o.likeFor; applyLike(o, null); return; }
+    if (!Object.hasOwn(PROFILES, o.assetId) || !allowedParts(o.assetId, o.pose).length) return;
+    const key = `${o.assetId}|${o.pose || ''}|${text}`;
+    let result = likeSeen.get(key);
+    if (!result) {
+      await refreshSession();
+      if (!apiState.enabled || !apiState.signedIn) return;
+      try { result = await likeParts({ asset: o.assetId, pose: o.pose || '', object: getAsset(o.assetId).name, text: `像${text}` }); }
+      catch { return; }
+      likeSeen.set(key, result);
+    }
+    // 等的時候名牌又改了、姿勢換了、物件不在了：這次的結果不用
+    const now = find();
+    if (!now || `${now.assetId}|${now.pose || ''}|${(now.as || '').trim()}` !== key) return;
+    now.likeFor = text;
+    applyLike(now, result.kind === 'parts' && result.parts.length ? result.parts : null);
+  }
+
   function onToolsInput(ev) {
     const t = ev.target;
     if (!t.matches('.as-input')) return;
@@ -1314,6 +1371,8 @@ export function createSceneEditor(stage, { el, onChange }) {
     // 邊打邊存進資料，換選別的物件時輸入到一半的字不會掉
     clearTimeout(nameTimer);
     nameTimer = setTimeout(commit, 400);
+    // 注音還在選字時不算打完
+    if (!ev.isComposing) scheduleLike(o.uid);
   }
 
   function syncTags() {
@@ -1452,6 +1511,8 @@ export function createSceneEditor(stage, { el, onChange }) {
     gizmo.querySelector('.size').addEventListener('pointerdown', (e) => handleDrag('scale', e));
     tools.addEventListener('click', onToolsClick);
     tools.addEventListener('input', onToolsInput);
+    // iPad 的 Safari 選完字時，最後一個 input 事件還算在選字中，要等 compositionend 才知道打完了
+    tools.addEventListener('compositionend', (ev) => { if (ev.target.matches('.as-input')) scheduleLike(ev.target.dataset.uid); });
     bar.addEventListener('click', onBarClick);
     bar.addEventListener('pointerdown', onBarDown);
     bar.addEventListener('input', onBarInput);
@@ -1496,7 +1557,8 @@ export function createSceneEditor(stage, { el, onChange }) {
       // 主角的名牌先帶入選好的聯想；改過或清空之後就照學生填的
       const lead = data.objects.find((o) => o.assetId === a.id);
       const link = store.pickedLink(a.id);
-      if (lead && lead.as === undefined && link) { lead.as = link.like.slice(0, 8); store.save(); }
+      const filled = !!(lead && lead.as === undefined && link);
+      if (filled) { lead.as = link.like.slice(0, 8); store.save(); }
       peek = null;
       history = [JSON.stringify(data)];
       hIndex = 0;
@@ -1508,6 +1570,8 @@ export function createSceneEditor(stage, { el, onChange }) {
       world.root.visible = true;
       world.load(stage, data);
       renderBar();
+      // 名牌剛帶入聯想的那一次，順便照它挑零件；之後只有學生改名牌才會再挑
+      if (filled) void syncLike(lead.uid);
       const c = stage.canvas;
       c.addEventListener('pointerdown', onDown);
       c.addEventListener('pointermove', onMove);
@@ -1518,6 +1582,8 @@ export function createSceneEditor(stage, { el, onChange }) {
     },
     leave() {
       clearTimeout(nameTimer);
+      likeTimers.forEach((t) => clearTimeout(t));
+      likeTimers.clear();
       if (peek) endPeek();
       store.project(asset.id).scene = data;
       store.save();

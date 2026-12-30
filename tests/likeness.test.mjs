@@ -93,3 +93,93 @@ test('多角度檢查後訂的規則：魚鰭和尾巴擇一，接不住的零�
   assert.ok(!allowedParts('bowl').includes('wheels'));
   assert.ok(!allowedParts('schoolbag').includes('headlights'));
 });
+
+/* ---------- /api/likeness ---------- */
+
+import { createHash } from 'node:crypto';
+import { createApp } from '../server/app.mjs';
+import { readConfig } from '../server/config.mjs';
+
+async function fixture(t, provider, more = {}) {
+  let calls = 0;
+  const config = { ...readConfig({}), enabled: true, localTest: true, apiKey: 'server-secret-test-only', model: 'gpt-5.4-mini-2026-03-17', codeHash: createHash('sha256').update('x').digest('hex'), dbPath: ':memory:', ...more };
+  const app = await createApp(config, { likenessProvider: async (...a) => { calls++; return provider(...a); } });
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${app.server.address().port}`;
+  config.origin = origin; config.host = new URL(origin).host;
+  t.after(async () => { await new Promise((resolve) => app.server.close(resolve)); app.ledger.close(); });
+  const base = { Origin: origin, 'Content-Type': 'application/json', 'X-Requested-With': 'xiangshenme', 'Sec-Fetch-Site': 'same-origin' };
+  const s = await fetch(`${origin}/api/session`, { headers: base });
+  const auth = { Cookie: s.headers.get('set-cookie').split(';')[0], 'X-CSRF-Token': (await s.json()).csrf };
+  const post = async (body, headers = auth) => {
+    const r = await fetch(`${origin}/api/likeness`, { method: 'POST', headers: { ...base, ...headers }, body: JSON.stringify(body) });
+    return { status: r.status, data: await r.json() };
+  };
+  return { post, calls: () => calls };
+}
+
+const CAR = answer('vehicle', [part('wheels', { count: 4 }), part('headlights')]);
+
+test('/api/likeness：登入後挑零件；沒登入、輸入不對都在呼叫 AI 之前擋下', async (t) => {
+  const f = await fixture(t, () => CAR);
+  assert.equal((await f.post(sponge, {})).status, 401);
+  assert.equal((await f.post({ ...sponge, asset: 'spaceship' })).status, 400);
+  assert.equal(f.calls(), 0);
+  const ok = await f.post(sponge);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.kind, 'parts');
+  assert.deepEqual(ok.data.parts.map((p) => p.id), ['wheels', 'headlights']);
+});
+
+test('/api/likeness：同一個素材、同一句話第二次不再問 AI、不再扣額度', async (t) => {
+  assert.equal(readConfig({}).likenessCost, 400000);
+  // 額度只夠一次
+  const f = await fixture(t, () => CAR, { monthlyCap: 500000, likenessCost: 400000 });
+  const first = await f.post(sponge);
+  const again = await f.post(sponge);
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.data, first.data);
+  assert.equal(f.calls(), 1);
+  // 換一句話就要再問，額度不夠了
+  const other = await f.post({ ...sponge, text: '菜瓜布像烏龜' });
+  assert.equal(other.status, 429);
+  assert.equal(other.data.error, 'budget_exhausted');
+  assert.equal(f.calls(), 1);
+});
+
+test('/api/likeness：AI 出錯時回失敗，不帶出錯誤內容，也不記住', async (t) => {
+  let fail = true;
+  const f = await fixture(t, () => { if (fail) throw new Error('sk-secret upstream detail'); return CAR; });
+  const r = await f.post(sponge);
+  assert.equal(r.status, 503);
+  assert.ok(!JSON.stringify(r.data).includes('secret'));
+  fail = false;
+  assert.equal((await f.post(sponge)).status, 200);
+  assert.equal(f.calls(), 2);
+});
+
+test('一次請求最多問 AI 兩次：連線失敗重試過，就不再因為沒挑零件多問一次', async () => {
+  let calls = 0;
+  const empty = { target: '汽車', category: 'vehicle', without: [], parts: [] };
+  const body = (v) => new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify(v) }] }] }), { status: 200 });
+  const flaky = async () => { calls++; if (calls === 1) throw new Error('network'); return body(empty); };
+  assert.deepEqual(await openaiLikeness(sponge, { apiKey: 'k', model: 'm' }, flaky), empty);
+  assert.equal(calls, 2);
+  // 不失敗時：沒挑零件會再問一次，一共兩次
+  let n = 0;
+  assert.deepEqual(await openaiLikeness(sponge, { apiKey: 'k', model: 'm' }, async () => { n++; return body(empty); }), empty);
+  assert.equal(n, 2);
+  // 每次的輸出上限是 600 tokens，預扣額照這個估
+  let sent = null;
+  await openaiLikeness(sponge, { apiKey: 'k', model: 'm' }, async (_u, init) => { sent = JSON.parse(init.body); return body({ ...empty, parts: [part('wheels', { count: 4 })] }); });
+  assert.equal(sent.max_output_tokens, 600);
+});
+
+test('/api/likeness：沒有零件可加的素材不問 AI、不扣額度', async (t) => {
+  const f = await fixture(t, () => CAR, { monthlyCap: 400000, likenessCost: 400000 });
+  const chair = { asset: 'chair', pose: '', object: '椅子', text: '椅子像長頸鹿' };
+  assert.deepEqual(await f.post(chair), { status: 200, data: { kind: 'nofit', target: '', parts: [] } });
+  assert.equal(f.calls(), 0);
+  // 額度還在，夠問一次
+  assert.equal((await f.post(sponge)).status, 200);
+});

@@ -136,7 +136,7 @@ export function buildAsset(id, pose, opts = {}) {
   const { joints, hands, feet, head } = model.userData;
   g.userData = { assetId: id, pose: p, h: _size.y * s, r: (Math.max(_size.x, _size.z) * s) / 2, joints, hands, feet, held: {} };
   // 先接零件，再把手上的東西放上去：零件是照本體的表面打線定位的
-  if (opts.like) addLikeness(g, opts.like);
+  if (opts.like) g.userData.likePlaced = addLikeness(g, opts.like).placed;
   if (hands && opts.held) {
     ['l', 'r'].forEach((k) => {
       const h = opts.held[k];

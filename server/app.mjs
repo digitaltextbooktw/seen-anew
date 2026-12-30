@@ -6,6 +6,7 @@ import { resolve, sep, extname } from 'node:path';
 import { Ledger, ApiError } from './ledger.mjs';
 import { openaiNotes, validateNotesInput, validateSentences, openaiFix, validateFixInput, validateFixed } from './notes.mjs';
 import { openaiFind, validateFindInput, validateQuestions } from './find.mjs';
+import { openaiLikeness, validateLikenessInput, validateLikeness, likenessWithoutAi } from './likeness.mjs';
 
 const ROOT = fileURLToPath(new URL('../site_v2/', import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
@@ -38,8 +39,10 @@ export function canAutoLogin(config, req) {
     !Object.keys(req.headers).some(h => h === 'forwarded' || h === 'x-real-ip' || h.startsWith('x-forwarded-'));
 }
 
-export async function createApp(config, { notesProvider = openaiNotes, findProvider = openaiFind, fixProvider = openaiFix, clock = Date.now } = {}) {
+export async function createApp(config, { notesProvider = openaiNotes, findProvider = openaiFind, fixProvider = openaiFix, likenessProvider = openaiLikeness, clock = Date.now } = {}) {
   const ledger = new Ledger(config.dbPath);
+  // 像什麼零件：同一個素材、同一句話的結果記起來（全班很多人會寫一樣的），之後不再問 AI、不再扣額度；重開伺服器會清掉
+  const likenessCache = new Map();
   let running = 0; // 正在等 AI 回覆的整理數
   const staticRoot = await realpath(ROOT);
   const index = await readFile(resolve(staticRoot, 'index.html'), 'utf8');
@@ -115,8 +118,32 @@ export async function createApp(config, { notesProvider = openaiNotes, findProvi
       if (url.pathname === '/api/session' && req.method === 'DELETE') {
         ledger.logout(id); res.setHeader('Set-Cookie', cookie('', 0)); send(res, 200, { ok: true }); return;
       }
-      if (!['/api/notes', '/api/find', '/api/fix'].includes(url.pathname) || req.method !== 'POST') throw new ApiError(404, 'not_found');
+      if (!['/api/notes', '/api/find', '/api/fix', '/api/likeness'].includes(url.pathname) || req.method !== 'POST') throw new ApiError(404, 'not_found');
       if (!config.enabled) throw new ApiError(503, 'unavailable');
+      if (url.pathname === '/api/likeness') {
+        // 像什麼零件：名牌改了才呼叫一次；一個場景最多十幾個物件
+        ledger.limit(`likeness-minute:${id}`, 12, 60000, now);
+        ledger.limit(`likeness-day:${id}`, 150, 86400000, now);
+        ledger.limit('likeness-class-day', 2000, 86400000, now);
+        const input = validateLikenessInput(await jsonBody(req));
+        if (!input) throw new ApiError(400, 'invalid_input');
+        const key = `${input.asset}|${input.pose}|${input.text}`;
+        const known = likenessWithoutAi(input) || likenessCache.get(key);
+        if (known) { send(res, 200, known); return; }
+        if (running >= 20) throw new ApiError(429, 'busy');
+        ledger.charge(monthTaipei(now), config.likenessCost, config.monthlyCap);
+        running++;
+        try {
+          let result;
+          try { result = validateLikeness(await likenessProvider(input, config), input); }
+          catch { result = null; }
+          if (!result) throw new ApiError(503, 'unavailable');
+          if (likenessCache.size >= 500) likenessCache.delete(likenessCache.keys().next().value);
+          likenessCache.set(key, result);
+          send(res, 200, result);
+        } finally { running--; }
+        return;
+      }
       if (url.pathname === '/api/fix') {
         // 發現步驟修字：語音的回答累積幾句才送一次，次數算在整理句子的額度裡
         ledger.limit(`notes-minute:${id}`, 20, 60000, now);

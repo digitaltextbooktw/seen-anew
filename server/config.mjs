@@ -28,8 +28,10 @@ export function readConfig(env = process.env) {
   const notesCost = toMicro(env.NOTES_MAX_CALL_TWD || '0.3', 'NOTES_MAX_CALL_TWD');
   // 發現頁出題：輸入最多約 2,500 tokens（出題規則加場景資料）、輸出上限 1,500 tokens，比整理句子貴，另外預留
   const findCost = toMicro(env.FIND_MAX_CALL_TWD || '0.5', 'FIND_MAX_CALL_TWD');
-  if (monthlyCap > 700000000 || (enabled && (callCost > monthlyCap || notesCost > monthlyCap || findCost > monthlyCap))) throw new Error('AI budget must stay within NT$700 and cover one call');
+  // 像什麼零件：一次請求最多問兩次，合計輸入約 3,800 tokens、輸出上限 1,200 tokens；同一句的結果伺服器會記住，不重複扣
+  const likenessCost = toMicro(env.LIKENESS_MAX_CALL_TWD || '0.4', 'LIKENESS_MAX_CALL_TWD');
+  if (monthlyCap > 700000000 || (enabled && (callCost > monthlyCap || notesCost > monthlyCap || findCost > monthlyCap || likenessCost > monthlyCap))) throw new Error('AI budget must stay within NT$700 and cover one call');
   if (enabled && ((!localTest && !/^[a-f0-9]{64}$/.test(codeHash)) || !apiKey || model !== 'gpt-5.4-mini-2026-03-17')) throw new Error('AI requires a classroom hash (except local testing), OpenAI API key, and supported pinned OpenAI model');
-  return { production, localTest, origin, host: url.host, secret, codeHash, model, apiKey, enabled, monthlyCap, callCost, notesCost, findCost,
+  return { production, localTest, origin, host: url.host, secret, codeHash, model, apiKey, enabled, monthlyCap, callCost, notesCost, findCost, likenessCost,
     port: Number(env.PORT || url.port || 8080), dbPath: resolve(env.STATE_DB || '.runtime/transform.sqlite') };
 }

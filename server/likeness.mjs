@@ -122,17 +122,27 @@ const schema = (ids) => ({
   },
 });
 
-/** 這個素材沒有可以加的零件時不問 AI，直接當成做不出來。最多呼叫 AI 兩次（見下面的說明），預扣額要照兩次算 */
+/** 這個素材沒有可以加的零件（椅子、剪刀）：不用問 AI、不用扣額度，直接回這個結果；有零件可加時回傳 null */
+export function likenessWithoutAi(input) {
+  return allowedParts(input.asset, input.pose).length ? null : { kind: 'nofit', target: '', parts: [] };
+}
+
+/**
+ * 這個素材沒有可以加的零件時不問 AI，直接當成做不出來。
+ * 一次請求最多呼叫 AI 兩次（連線失敗重試一次，或沒挑零件再問一次，兩者合計），每次輸出上限 600 tokens；
+ * 預扣額（LIKENESS_MAX_CALL_TWD）是照這個上限估的，改這裡要一起改。
+ */
 export async function openaiLikeness(input, config, fetchImpl = fetch) {
   const ids = allowedParts(input.asset, input.pose);
   if (!ids.length) return { target: '', category: 'thing', without: [], parts: [] };
   const has = likenessProfile(input.asset, input.pose).has || '';
-  const ask = () => openaiJson({ instructions: instructions(ids, has), input: { object: input.object, text: input.text }, schema: schema(ids), name: 'likeness_parts' }, config, fetchImpl);
+  let calls = 0;
+  const ask = () => { calls++; return openaiJson({ instructions: instructions(ids, has), input: { object: input.object, text: input.text }, schema: schema(ids), name: 'likeness_parts', maxTokens: 600 }, config, fetchImpl); };
   // 連線偶爾會失敗或逾時（實測大約百分之一）：第一次失敗就再試一次
   const first = await ask().catch(() => ask());
   // 實測：分類對了卻偶爾一個零件都沒挑（同一句再問一次就會挑）。分到會變形的類別卻沒有零件時再問一次，
   // 第二次有挑就用第二次的。真的沒有零件可挑的（貓像老虎）兩次都會是空的，多花一次呼叫。
-  if (!plain(first) || !SHAPED.includes(first.category) || !Array.isArray(first.parts) || first.parts.length) return first;
+  if (calls >= 2 || !plain(first) || !SHAPED.includes(first.category) || !Array.isArray(first.parts) || first.parts.length) return first;
   try {
     const second = await ask();
     return plain(second) && SHAPED.includes(second.category) && Array.isArray(second.parts) && second.parts.length ? second : first;

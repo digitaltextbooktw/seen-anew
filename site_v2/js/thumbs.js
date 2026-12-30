@@ -22,15 +22,17 @@ function getRig() {
   return rig;
 }
 
-/** 素材縮圖（透明底 PNG dataURL），依素材與姿勢快取 */
-export function thumb(id, pose) {
-  const key = id + ':' + (pose || '');
+/** 素材縮圖（透明底 PNG dataURL），依素材與姿勢快取。like：這個物件接的「像什麼」零件，有的話畫出接了零件的樣子 */
+export function thumb(id, pose, like) {
+  const key = id + ':' + (pose || '') + (like ? ':' + JSON.stringify(like.parts) : '');
   if (cache.has(key)) return cache.get(key);
   const { canvas, renderer, scene, camera } = getRig();
-  const model = buildAsset(id, pose);
+  const model = buildAsset(id, pose, { like });
   const tilt = new THREE.Group();
   const spin = new THREE.Group();
   model.position.y = -model.userData.h / 2;
+  // 接了翅膀、機翼會變寬：縮到框裡
+  if (like) { const b = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()); tilt.scale.setScalar(Math.min(1, 1.15 / Math.max(b.x, b.y, b.z))); }
   // Face-led assets and vehicles get a view of their front as well as their side.
   const asset = ASSETS.find((a) => a.id === id);
   spin.rotation.y = asset?.previewYaw ?? (asset?.cat === 'animal' ? -0.65 : 0.6);

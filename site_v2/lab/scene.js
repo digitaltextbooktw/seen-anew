@@ -68,6 +68,12 @@ const SCENES = [
     obj('apple', -2.2, 1.5, { like: BIRD, scale: 1.6 }), obj('cup', -1.2, 1.5, { like: ELEPHANT, scale: 1.6 }), obj('sponge', -0.1, 1.5, { like: CAR, scale: 1.6 }),
     obj('person', 2, 1.2, { like: ANGEL }), obj('kid', 2.9, 1.3, { like: P('wings', 'antenna') }),
   ] },
+  { name: '手上的貼紙：右手、左手各拿貼了眼睛的杯子；左邊兩個沒有零件，右邊兩個杯子加了腳', zoom: 1.7, objects: [
+    obj('person', -3.6, 1.2, { pose: 'hold', held: { r: { assetId: 'cup', stickers: eyes(0.5, 0.33) } } }),
+    obj('person', -1.2, 1.2, { pose: 'hold', held: { l: { assetId: 'cup', stickers: eyes(0.5, 0.33) } } }),
+    obj('person', 1.2, 1.2, { pose: 'hold', held: { r: { assetId: 'cup', stickers: eyes(0.5, 0.33), like: P({ id: 'legs', count: 2 }) } } }),
+    obj('person', 3.6, 1.2, { pose: 'hold', held: { l: { assetId: 'cup', stickers: eyes(0.5, 0.33), like: P({ id: 'legs', count: 2 }) } } }),
+  ] },
 ];
 
 const list = document.getElementById('list');
