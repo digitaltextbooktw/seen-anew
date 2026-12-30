@@ -21,6 +21,7 @@
  *   wingScale、tailScale 翅膀、尾巴的大小倍率。
  *   wings  'back' 表示翅膀從背後長出來（站著的人）。
  *   rocket false 表示可以噴火但不加火箭尾翼（車子、斜放的鉛筆）。
+ *   thin   true 表示薄殼、裡面是空的（空碗）：零件貼在表面，不往裡插。
  *   upright true 表示方盒形的東西：平常頭在長邊的一端（像車、像狗），
  *          只加臉和手腳、像一個站著的角色時（海綿寶寶、機器人），臉改放在最寬的那一面。
  *
@@ -39,6 +40,7 @@ export const PART_GROUPS = [
   ['sail', 'propeller', 'leaves', 'fins', 'spikes'],
   ['mouth', 'beak'],
   ['wings', 'planeWings'],
+  ['fins', 'tail'], // 魚鰭已經包含魚尾
 ];
 
 const FACE = ['eyes', 'mouth'];
@@ -50,7 +52,7 @@ export const PROFILES = {
   // 食物
   milk: { front: Z, faceY: 0.74, no: ['fins', 'tentacles', 'spikes'] },
   softserve: { front: Z, no: ['legs', 'spikes', 'wheels', 'headlights', 'fins', 'sail', 'propeller', 'tentacles'], faceY: 0.42 },
-  cake: { front: X, upright: true, add: ['roof', 'chimney', 'planeWings'], no: ['fins', 'tentacles', 'leaves'] },
+  cake: { front: X, upright: true, rocket: false, bodyY: 0.38, add: ['planeWings'], no: ['fins', 'tentacles', 'leaves'] },
   rice: { front: Z, no: ['fins', 'flame', 'leaves', 'headlights'], faceY: 0.4 },
   bubbletea: { front: Z, no: ['wheels', 'headlights', 'fins', 'sail', 'spikes', 'leaves'], faceY: 0.5 },
   corn: { front: Z, head: { f: 0, s: 0, y: 0.5, w: 0.3 }, has: '葉子', no: [...HEADTOP, 'spikes', 'wheels', 'headlights', 'leaves', 'sail', 'fins', 'tentacles', 'tail'] },
@@ -60,7 +62,7 @@ export const PROFILES = {
   donut: { front: Z, add: ['petals'], no: [...HEADTOP, 'fins', 'flame', 'sail', 'leaves', 'spikes', 'headlights', 'propeller'] },
   apple: { front: Z, has: '蒂和葉子', add: ['petals'], no: ['leaves', 'sail', 'headlights', 'fins', 'propeller', 'spikes'] },
   banana: { front: X, face: 'side', add: ['planeWings'], no: ['wheels', 'headlights', 'tentacles', 'leaves', 'roundEars', 'pointyEars', 'horns', 'antenna', 'arms', 'spikes', 'propeller'] },
-  cottoncandy: { front: Z, has: '一根棍子', add: ['petals'], no: ['legs', 'spikes', 'wheels', 'headlights', 'fins', 'sail', 'flame', 'tentacles', 'leaves', 'propeller'], faceY: 0.72, bodyY: 0.7 },
+  cottoncandy: { front: Z, has: '一根棍子', add: ['petals'], no: ['legs', 'spikes', 'wheels', 'headlights', 'fins', 'sail', 'flame', 'tentacles', 'leaves', 'propeller'], faceY: 0.72, bodyY: 0.58 },
   bokchoy: { front: Z, has: '葉子', only: [...FACE, 'arms'], faceY: 0.25 },
 
   // 文具
@@ -79,21 +81,21 @@ export const PROFILES = {
   chopsticks: { only: [] },
   knife: { front: Z, only: FACE, faceY: 0.7 },
   toothbrush: { only: [] },
-  schoolbag: { front: Z, has: '背帶和口袋', rocket: false, no: ['fins', 'sail', 'leaves', 'spikes', 'tentacles'] },
+  schoolbag: { front: Z, has: '背帶和口袋', rocket: false, no: ['headlights', 'fins', 'sail', 'leaves', 'spikes', 'tentacles'] },
   waterbottle: { front: Z, no: ['fins', 'sail', 'leaves', 'spikes', 'headlights'], faceY: 0.5 },
   cardboard: { front: Z, add: ['windows', 'roof', 'chimney'], no: ['fins', 'tentacles', 'leaves'] },
   cup: { front: Z, has: '把手', no: [...HEADTOP, 'propeller', 'fins', 'leaves', 'spikes', 'headlights', 'flame', 'arms'] },
   sponge: { front: X, upright: true, add: ['windows', 'roof', 'chimney', 'planeWings'], no: ['tentacles', 'leaves'] },
   phone: { front: Z, only: [...FACE, ...LIMBS, 'wings', 'antenna'] },
   crown: { front: Z, has: '尖角和寶石', only: FACE },
-  bowl: { front: Z, no: [...HEADTOP, 'propeller', 'fins', 'flame', 'leaves', 'spikes', 'headlights'] },
+  bowl: { front: Z, thin: true, no: [...HEADTOP, 'wheels', 'propeller', 'fins', 'flame', 'leaves', 'spikes', 'headlights'] },
   laptop: { front: Z, has: '螢幕和鍵盤', only: [...FACE, 'legs', 'antenna'], head: { f: -0.88, y: 0.6, w: 0.45 } },
 
   // 家具
   chair: { front: Z, has: '椅背和四隻椅腳', only: [] },
   table: { front: Z, has: '四隻桌腳', only: [] },
   sofa: { front: Z, has: '扶手和椅腳', only: [...FACE, 'wheels', 'tail'], faceY: 0.7 },
-  lamp: { front: Z, has: '燈罩', only: [...FACE, 'arms', 'wings'], faceY: 0.8 },
+  lamp: { front: Z, has: '燈罩', only: [...FACE, 'arms', 'wings'], head: { f: 0, s: 0, y: 0.86, w: 0.3 } },
 
   // 動物、人：本身就有臉和四肢，只加牠沒有的
   cat: { front: X, has: CREATURE, only: ['wings', 'horns', 'spikes'], wingScale: 0.75 },
@@ -116,7 +118,7 @@ export const PROFILES = {
   tree: { front: Z, has: '樹葉和樹幹', only: [...FACE, 'arms'], faceY: 0.68, bodyY: 0.3 },
   hospital: { front: Z, has: '窗戶、門、屋頂', only: [...FACE, ...LIMBS, 'wheels', 'wings', 'propeller', 'chimney'] },
   conveniencestore: { front: Z, has: '窗戶、門、屋頂', only: [...FACE, ...LIMBS, 'wheels', 'wings', 'propeller', 'chimney'] },
-  school: { front: Z, has: '窗戶、門、屋頂、旗子', only: [...FACE, ...LIMBS, 'wheels', 'wings'] },
+  school: { front: Z, has: '窗戶、門、屋頂、旗子', only: [...FACE, 'legs', 'wheels', 'wings'] },
   factory: { front: Z, has: '窗戶、門、屋頂、煙囪', only: [...FACE, ...LIMBS, 'wheels', 'wings'], faceY: 0.25, bodyY: 0.25 },
   bicycle: { front: X, has: '輪子、把手、坐墊', only: ['wings', 'flame'], rocket: false },
   motorcycle: { front: X, has: '輪子、車燈、把手', only: ['wings', 'flame'], rocket: false },

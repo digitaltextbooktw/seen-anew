@@ -238,9 +238,10 @@ function createWorld() {
   const _fit = new THREE.Box3();
   let light = 1;
 
-  function applySticker(node, st) {
+  /** host：貼紙貼在哪個模型上（手上的物件是那個物件自己）；模型加了腳、輪子被抬高時，貼紙跟著抬 */
+  function applySticker(node, st, host = node.model) {
     const n = new THREE.Vector3(...st.n).normalize();
-    st.node.position.set(st.p[0], st.p[1], st.p[2]).addScaledVector(n, 0.012);
+    st.node.position.set(st.p[0], st.p[1] + (host.userData.lift || 0), st.p[2]).addScaledVector(n, 0.012);
     st.node.quaternion.setFromUnitVectors(Z, n);
     st.node.rotateZ(st.rot || 0);
     st.node.scale.setScalar(st.s);
@@ -381,7 +382,8 @@ function createWorld() {
     const under = supports(d);
     if (!under.length) return 0;
     down.set(_from.set(d.x, 60, d.z), DOWN_DIR);
-    const hits = down.intersectObjects(under, true);
+    // 「像什麼」零件（翅膀、光環、耳朵）不承重
+    const hits = down.intersectObjects(under, true).filter((h) => !h.object.userData.likenessPart);
     const solid = hits.find((h) => !h.object.userData.liquid);
     let y = solid ? solid.point.y : 0;
     const first = hits[0];
@@ -416,7 +418,7 @@ function createWorld() {
       node.model.traverse((o) => o.geometry && o.geometry.dispose());
     }
     const asset = getAsset(node.data.assetId);
-    node.model = buildAsset(asset.id, node.data.pose || defaultPose(asset), { held: node.data.held });
+    node.model = buildAsset(asset.id, node.data.pose || defaultPose(asset), { held: heldOf(node.data.held), like: likeOf(node.data) });
     node.wrap.add(node.model);
     fillShadow(node.shadow, node.model, shadowMat);
     // 手上物件原本貼的貼紙照樣畫出來（只顯示，選不到）
@@ -424,7 +426,7 @@ function createWorld() {
       (node.data.held[k].stickers || []).forEach((st) => {
         const sn = buildSticker(st.type);
         item.add(sn);
-        applySticker(node, { ...st, node: sn });
+        applySticker(node, { ...st, node: sn }, item);
       });
     });
   }
@@ -496,10 +498,15 @@ function createWorld() {
     const pos = new THREE.Vector3();
     const dir = new THREE.Vector3();
     const st = node.data.stickers.find((s) => EYES.includes(s.type) && node.stickers.get(s.id));
+    const look = node.model.userData.look;
     if (st) {
       const sn = node.stickers.get(st.id);
       sn.getWorldPosition(pos);
       sn.getWorldDirection(dir);
+    } else if (look) {
+      // 「像什麼」零件的眼睛：從兩眼中間、朝臉的方向看
+      node.model.localToWorld(pos.fromArray(look.p));
+      dir.fromArray(look.dir).transformDirection(node.model.matrixWorld);
     } else {
       const front = getAsset(node.data.assetId).cat === 'animal' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
       dir.copy(front).applyQuaternion(node.wrap.quaternion);
@@ -529,6 +536,16 @@ function createWorld() {
 }
 
 const EYES = ['eyes', 'happy', 'angry', 'sad', 'sleepy', ...CHARACTER_EYES.map((e) => e.id)];
+const hasEyeSticker = (d) => (d.stickers || []).some((s) => EYES.includes(s.type));
+
+/** 這個物件要接的「像什麼」零件：已經貼了表情貼紙就不再接零件的眼睛、嘴巴，才不會有兩張臉 */
+function likeOf(d) {
+  if (!d.like || !hasEyeSticker(d)) return d.like;
+  return { ...d.like, parts: (d.like.parts || []).filter((p) => !['eyes', 'mouth', 'beak'].includes(p.id)) };
+}
+
+/** 手上的物件也一樣：貼了表情貼紙的不接零件的臉 */
+const heldOf = (held) => held && Object.fromEntries(Object.entries(held).map(([k, h]) => [k, h && { ...h, like: likeOf(h) }]));
 
 /** 人和動物本來就有臉，不再貼表情 */
 const hasFace = (a) => !!a && (a.cat === 'animal' || a.cat === 'people');
@@ -536,7 +553,7 @@ const hasFace = (a) => !!a && (a.cat === 'animal' || a.cat === 'people');
 /** 這個物件有沒有「眼睛」可以看出去 */
 export function canPeek(d) {
   const a = getAsset(d.assetId);
-  return !!a && (a.cat === 'animal' || a.cat === 'people' || (d.stickers || []).some((s) => EYES.includes(s.type)));
+  return !!a && (a.cat === 'animal' || a.cat === 'people' || hasEyeSticker(d) || !!(d.like && (d.like.parts || []).some((p) => p.id === 'eyes')));
 }
 
 export function newScene(assetId, pose) {
@@ -830,6 +847,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     if (!hits.length) return null;
     const h = hits[0];
     const p = n.wrap.worldToLocal(h.point.clone());
+    p.y -= n.model.userData.lift || 0; // 貼紙的位置記在本體上，模型被腳、輪子抬高多少要扣回來
     const normal = h.face.normal.clone().transformDirection(h.object.matrixWorld);
     normal.applyQuaternion(n.wrap.quaternion.clone().invert());
     return { p: p.toArray(), n: normal.toArray(), d: h.distance };
@@ -859,6 +877,7 @@ export function createSceneEditor(stage, { el, onChange }) {
       n.data.stickers = n.data.stickers.filter((s) => s.id !== sel.stickerId);
       n.wrap.remove(n.stickers.get(sel.stickerId));
       n.stickers.delete(sel.stickerId);
+      if (n.data.like) { world.setModel(n); world.refresh(n); } // 撕掉表情貼紙，零件的眼睛回來
       select({ uid: sel.uid });
     } else {
       data.objects = data.objects.filter((o) => o.uid !== sel.uid);
@@ -885,6 +904,13 @@ export function createSceneEditor(stage, { el, onChange }) {
   function addSticker(type) {
     const n = node();
     if (!n || hasFace(getAsset(n.data.assetId))) return;
+    if (n.data.like) {
+      // 貼表情貼紙時，零件的眼睛、嘴巴先收起來，貼紙才會貼在本體的表面上
+      n.data.stickers.push({ type });
+      world.setModel(n);
+      world.refresh(n);
+      n.data.stickers.pop();
+    }
     const c = screenBox(n.wrap);
     // 先試偏上的位置（臉通常在上半部）；往下有明顯更靠近鏡頭的面，就改貼在那裡
     let at = null;
@@ -924,7 +950,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     const k = !held.r ? 'r' : !held.l ? 'l' : null;
     if (!k) return;
     data.objects = data.objects.filter((x) => x !== o);
-    held[k] = { assetId: o.assetId, pose: o.pose, scale: o.scale, rotY: o.rotY, stickers: o.stickers, as: o.as || '' };
+    held[k] = { assetId: o.assetId, pose: o.pose, scale: o.scale, rotY: o.rotY, stickers: o.stickers, as: o.as || '', like: o.like };
     world.load(stage, data);
     renderTools();
     commit();
@@ -938,7 +964,7 @@ export function createSceneEditor(stage, { el, onChange }) {
     const side = k === 'r' ? 1 : -1;
     const reach = getAsset(n.data.assetId).size * BASE * n.data.scale * 0.35 + 0.4;
     data.objects.push({
-      uid: uid(), assetId: h.assetId, pose: h.pose || null, scale: h.scale || 1, rotY: h.rotY ?? 0.4, stickers: h.stickers || [], as: h.as || '',
+      uid: uid(), assetId: h.assetId, pose: h.pose || null, scale: h.scale || 1, rotY: h.rotY ?? 0.4, stickers: h.stickers || [], as: h.as || '', like: h.like,
       x: clamp(n.data.x + side * reach * Math.cos(n.data.rotY), -stage.viewW / 2, stage.viewW / 2),
       z: clamp(n.data.z - side * reach * Math.sin(n.data.rotY) + 0.3, -7.5, 8.5),
     });

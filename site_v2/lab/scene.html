@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>像什麼零件：放進場景</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+  <style>
+    body { font-family: system-ui, "Noto Sans TC", sans-serif; margin: 10px; background: #f6f4ef; color: #2b2b2b; }
+    #stage { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; visibility: hidden; }
+    #list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; position: relative; }
+    figure { margin: 0; background: #fff; border-radius: 8px; padding: 4px; }
+    figure img { width: 100%; display: block; }
+    figcaption { font-size: 13px; line-height: 1.4; padding: 2px 4px; }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <div id="list"></div>
+  <script type="module" src="./scene.js"></script>
+</body>
+</html>

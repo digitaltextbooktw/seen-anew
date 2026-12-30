@@ -12,6 +12,7 @@ import { convenienceStore, bubbleTea, corn, waterBottle, ballpointPen, rabbit } 
 import { softServe } from './icecream.js';
 import { cake, spoon, fork, chopsticks, rice, hospital, schoolbag } from './meal.js';
 import { sunflower, grass, milkCarton, taiwan } from './nature.js';
+import { addLikeness } from './likeness.js';
 
 export const CATEGORIES = [
   { id: 'food', name: '食物' },
@@ -106,7 +107,8 @@ const _center = new THREE.Vector3();
 /**
  * 回傳正規化後的模型：底部在 y=0、x/z 置中、最長邊約為 1。
  * opts.joints：四肢的自訂方向；opts.held：{ l, r } 手上拿的物件資料
- * userData: { assetId, pose, h, r, joints?, hands?, feet?, held? }
+ * opts.like：{ parts } 「像什麼」零件（likeness.js），手上的物件各自帶自己的
+ * userData: { assetId, pose, h, r, joints?, hands?, feet?, held?, lift? }
  */
 export function buildAsset(id, pose, opts = {}) {
   const asset = byId.get(id);
@@ -133,12 +135,14 @@ export function buildAsset(id, pose, opts = {}) {
   g.add(model);
   const { joints, hands, feet, head } = model.userData;
   g.userData = { assetId: id, pose: p, h: _size.y * s, r: (Math.max(_size.x, _size.z) * s) / 2, joints, hands, feet, held: {} };
+  // 先接零件，再把手上的東西放上去：零件是照本體的表面打線定位的
+  if (opts.like) addLikeness(g, opts.like);
   if (hands && opts.held) {
     ['l', 'r'].forEach((k) => {
       const h = opts.held[k];
       const ha = h && byId.get(h.assetId);
       if (!ha || !ha.grip) return;
-      const item = buildAsset(ha.id, h.pose);
+      const item = buildAsset(ha.id, h.pose, { like: h.like });
       if (ha.grip.wear === 'head' && head) {
         // 帽圈對齊頭圍，物件底部落在額頭上方
         const holder = new THREE.Group();

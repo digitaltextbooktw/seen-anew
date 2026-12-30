@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>像什麼零件：多角度檢查</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+  <style>
+    body { font-family: system-ui, "Noto Sans TC", sans-serif; margin: 10px; background: #f6f4ef; color: #2b2b2b; }
+    #list { display: grid; grid-template-columns: repeat(var(--cols, 2), max-content); gap: 6px; }
+    figure { margin: 0; background: #fff; border-radius: 8px; padding: 4px; }
+    .views { display: flex; gap: 2px; }
+    .views img { width: var(--s, 180px); height: var(--s, 180px); display: block; background: #fafafa; }
+    figcaption { font-size: 12.5px; line-height: 1.4; }
+    figcaption b { margin-right: 6px; }
+    figcaption small { display: block; color: #c4553f; }
+    .warn { outline: 2px solid #c4553f; }
+  </style>
+</head>
+<body>
+  <div id="list"></div>
+  <script type="module" src="./turn.js"></script>
+</body>
+</html>

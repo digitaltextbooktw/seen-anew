@@ -23,8 +23,8 @@ const PI = Math.PI;
 const SHAPERS = ['roof']; // 會改變外形、要先接的零件
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-/** 物件身上面積最大的顏色，零件沒有指定顏色時拿來配色 */
-function bodyColor(root) {
+/** 物件身上每種顏色占的面積；面積最大的那個顏色，零件沒有指定顏色時拿來配色 */
+function colorAreas(root) {
   const area = new Map();
   root.traverse((o) => {
     if (!o.isMesh || !o.material?.color) return;
@@ -32,7 +32,7 @@ function bodyColor(root) {
     const key = '#' + o.material.color.getHexString();
     area.set(key, (area.get(key) || 0) + b.x * b.y + b.y * b.z + b.x * b.z);
   });
-  return [...area].sort((a, b) => b[1] - a[1])[0]?.[0] || '#cccccc';
+  return area;
 }
 
 function shade(hex, amount) {
@@ -86,7 +86,8 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
   const { f: hf, s: hs, h: H } = A.half;
   const minY = A.box.min.y;
   const meshes = solidMeshes(model);
-  const base = bodyColor(model);
+  const areas = colorAreas(model);
+  const base = [...areas].sort((a, b) => b[1] - a[1])[0]?.[0] || '#cccccc';
   const dark = shade(base, -0.25);
   const out = G();
   out.userData.likeness = true;
@@ -115,6 +116,8 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
     // 又細又斜的東西從正中間打不到：接點本身就在表面上，直接用它
     return hit || (!a && !b && !anchor.miss ? { p: anchor.p.clone(), n: o.clone() } : null);
   };
+  /** 從正下方往上打線，位置從本體的中心線算起（腳、觸手用；底部接點是最低那一段的中心，甜甜圈、攤開的書會偏到一邊） */
+  const under = (a, b) => cast(meshes, A.center.clone().setY(minY - 2).addScaledVector(F, a).addScaledVector(S, b), U);
   /** 兩側、正面在高度 y 打線；沒碰到就往接點的高度移，再試幾次 */
   const surfAtY = (k, a, y) => {
     for (let i = 0; i < 4; i++) {
@@ -153,8 +156,14 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
   };
   const stick = (obj, hit, n, ref, embed) => {
     if (!hit) { report.dropped++; return false; }
-    out.add(place(obj, hit.p, n, ref, F, embed));
+    out.add(place(obj, hit.p, n, ref, F, P.thin ? Math.min(embed, 0) : embed)); // 薄殼的東西（空碗）零件不插進去，才不會從另一面穿出來
     report.placed++;
+    return true;
+  };
+  /** 成對、成組的零件：有一個接不上就整組不接，才不會只剩一邊。items 每一項是 [零件, 表面點, 朝外方向, 參考方向, 插進去多深] */
+  const stickAll = (items) => {
+    if (items.some((it) => !it[1])) { report.dropped += items.length; return false; }
+    items.forEach((it) => stick(...it));
     return true;
   };
   const blend = (a, b, t) => a.clone().multiplyScalar(1 - t).addScaledVector(b, t).normalize();
@@ -193,36 +202,38 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
     switch (part.id) {
       case 'wheels': {
         const r = clamp(Math.min(H * 0.32, hf * 0.34), 0.06, 0.2) * k;
-        for (const f of spread(n / 2)) for (const side of ['left', 'right']) {
-          stick(art.wheel(r, color), surfAtY(side, f * hf * 0.62, minY + r * 0.3), outward[side], U, r * 0.04);
+        for (const f of spread(n / 2)) {
+          stickAll(['left', 'right'].map((side) => [art.wheel(r, color), surfAtY(side, f * hf * 0.62, minY + r * 0.3), outward[side], U, r * 0.04]));
         }
         break;
       }
       case 'headlights': {
         const s = clamp(Math.min(H, hs * 2) * 0.22, 0.045, 0.11) * k;
-        for (const side of [-1, 1]) {
-          const spot = flatSpot('face', side * hs * 0.55, minY + H * 0.35, s * 1.3, s);
-          stick(art.headlight(s * (spot?.scale ?? 1), color), spot, spot?.n ?? F, U, 0);
-        }
+        const spots = [-1, 1].map((side) => flatSpot('face', side * hs * 0.55, minY + H * 0.35, s * 1.3, s));
+        // 兩顆一樣大：一邊要縮小才貼得平，另一邊跟著縮
+        const sc = Math.min(...spots.map((spot) => spot?.scale ?? 1));
+        stickAll(spots.map((spot) => [art.headlight(s * sc, color), spot, spot?.n ?? F, U, 0]));
         break;
       }
       case 'windows': {
         const w = (hf * 1.4) / n, h = H * 0.28 * k;
-        for (const f of spread(n)) for (const side of ['left', 'right']) {
-          const spot = flatSpot(side, f * (hf * 0.7 - w / 2), minY + H * 0.66, w * 0.8, h);
-          stick(art.windowPane(w * 0.8 * (spot?.scale ?? 1), h * (spot?.scale ?? 1), color), spot, spot?.n ?? outward[side], U, 0);
+        for (const f of spread(n)) {
+          const spots = ['left', 'right'].map((side) => [side, flatSpot(side, f * (hf * 0.7 - w / 2), minY + H * 0.66, w * 0.8, h)]);
+          const sc = Math.min(...spots.map(([, spot]) => spot?.scale ?? 1));
+          stickAll(spots.map(([side, spot]) => [art.windowPane(w * 0.8 * sc, h * sc, color), spot, spot?.n ?? outward[side], U, 0]));
         }
         break;
       }
       case 'eyes': {
         const e = clamp(headW * 0.2, 0.03, 0.11) * k;
         const gap = Math.min(hs * 0.45, e * 1.25);
-        for (const side of [-1, 1]) {
-          // 又扁又長的東西：眼睛貼在寬的兩面、靠近頭那一端
-          const flat = P.face === 'side';
+        // 又扁又長的東西：眼睛貼在寬的兩面、靠近頭那一端
+        const flat = P.face === 'side';
+        stickAll([-1, 1].map((side) => {
           const hit = flat ? surfAtY(side < 0 ? 'left' : 'right', hf * 0.6, minY + H * (P.faceY ?? 0.62)) : faceHit(side * gap, 0);
-          stick(art.eye(e, color), hit, flat ? sideways(side) : (hit ? blend(hit.n, F, 0.5) : F), U, e * 0.15);
-        }
+          // 眼球底部比接合點低一點：薄殼的東西往外挪同樣的距離
+          return [art.eye(e, color), hit, flat ? sideways(side) : (hit ? blend(hit.n, F, 0.5) : F), U, e * (P.thin ? -0.15 : 0.15)];
+        }));
         break;
       }
       case 'mouth': {
@@ -234,13 +245,15 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
       case 'roundEars':
       case 'pointyEars': {
         const e = clamp(headW * 0.32, 0.04, 0.18) * k;
-        for (const side of [-1, 1]) {
-          // 沒指定顏色時，跟接上去的那一塊同色（頭髮、毛皮、吐司邊）
-          const hit = topHit(side * Math.min(head ? head.w * 0.32 : hs * 0.6, e * 1.1));
-          const ec = picked || hit?.color || tint;
+        // 沒指定顏色時，跟接上去的那一塊同色（頭髮、毛皮、吐司邊）；兩邊碰到的顏色不同（一邊剛好在蘋果的葉子上）就用身體上面積大的那個
+        const earHits = [-1, 1].map((side) => topHit(side * Math.min(head ? head.w * 0.32 : hs * 0.6, e * 1.1)));
+        const earColors = earHits.map((h) => h?.color).filter(Boolean).sort((a, b) => (areas.get(b) || 0) - (areas.get(a) || 0));
+        stickAll([-1, 1].map((side, i) => {
+          const hit = earHits[i];
+          const ec = picked || earColors[0] || tint;
           const g = part.id === 'roundEars' ? art.roundEar(e, ec, shade(ec, 0.2)) : art.pointyEar(e, ec, shade(ec, 0.2));
-          stick(g, hit, blend(U, sideways(side), 0.25), F, e * 0.15);
-        }
+          return [g, hit, blend(U, sideways(side), 0.25), F, e * 0.15];
+        }));
         break;
       }
       case 'horns': {
@@ -250,9 +263,7 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
           stick(art.horn(e * 1.3, color), topHit(0), blend(U, F, 0.2), F, e * 0.15);
           break;
         }
-        for (const side of [-1, 1]) {
-          stick(art.horn(e, color), topHit(side * Math.min(head ? head.w * 0.3 : hs * 0.55, e * 1.1)), blend(U, sideways(side), 0.35), F, e * 0.1);
-        }
+        stickAll([-1, 1].map((side) => [art.horn(e, color), topHit(side * Math.min(head ? head.w * 0.3 : hs * 0.55, e * 1.1)), blend(U, sideways(side), 0.35), F, e * 0.1]));
         break;
       }
       case 'halo': {
@@ -269,32 +280,48 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
       }
       case 'antenna': {
         const len = clamp((head ? head.w * 1.1 : H * 0.5), 0.07, 0.26) * k;
-        for (const side of [-1, 1]) {
-          stick(art.antenna(len, color), topHit(side * Math.min(head ? head.w * 0.2 : hs * 0.35, 0.07)), blend(U, sideways(side), 0.35), F, 0);
-        }
+        stickAll([-1, 1].map((side) => [art.antenna(len, color), topHit(side * Math.min(head ? head.w * 0.2 : hs * 0.35, 0.07)), blend(U, sideways(side), 0.35), F, 0]));
         break;
       }
       case 'legs': {
         const len = clamp(H * 0.5, 0.08, 0.28) * k, r = clamp(Math.min(hf, hs) * 0.12, 0.018, 0.05) * k;
         const lc = picked || dark;
-        const spots = n === 2 ? [[0, -0.45], [0, 0.45]]
-          : (n === 6 ? [-0.68, 0, 0.68] : [-0.6, 0.6]).flatMap((f) => [[f, -0.55], [f, 0.55]]);
-        for (const [ff, ss] of spots) {
-          // 底面是圓的或很窄時，外側打不到：往中間靠再試
-          let hit = null;
-          for (const t of [1, 0.7, 0.45, 0.25]) { hit = surf('bottom', ff * hf * t, ss * hs * t); if (hit) break; }
+        const TWO = [[0, -0.45], [0, 0.45]];
+        const spotsFor = (m) => (m === 2 ? TWO : (m === 6 ? [-0.68, 0, 0.68] : [-0.6, 0.6]).flatMap((f) => [[f, -0.55], [f, 0.55]]));
+        // 底面是圓的或很窄時，外側打不到：整組一起往中間靠再試，左右才會對稱
+        // 腳要接在靠近底部的地方：上寬下窄的東西（珍珠奶茶、玉米）外側會打到上半身，也要往中間靠
+        // 都不夠低就用接得最低的那一組（斜靠著的手機）；中間有洞的（甜甜圈）再試左右拉開一點
+        const top = (hs_) => Math.max(...hs_.map((h) => h.p.y));
+        const low = (hs_) => top(hs_) - minY < H * 0.3;
+        const find = (spots) => {
+          let best = null;
+          for (const [tf, ts] of [[1, 1], [0.7, 0.7], [0.45, 0.45], [0.25, 0.25], [0.12, 0.12], [0.5, 1.3], [1, 1.5]]) {
+            const tryHits = spots.map(([ff, ss]) => under(ff * hf * tf, ss * hs * ts));
+            if (!tryHits.every(Boolean)) continue;
+            if (!best || top(tryHits) < top(best) - 1e-3) best = tryHits;
+            if (low(tryHits)) break;
+          }
+          return best;
+        };
+        // 六隻接不齊就改四隻，再不行兩隻；底部很窄（玉米的梗）腳只能擠在上半身旁邊時也減少
+        let hits = null;
+        for (const m of [6, 4, 2].filter((x) => x <= n)) {
+          const tryHits = find(spotsFor(m));
+          if (tryHits && (!hits || top(tryHits) < top(hits) - 1e-3)) hits = tryHits;
+          if (hits && top(hits) - minY <= len * 0.5) break;
+        }
+        hits = hits || spotsFor(n).map(() => null);
+        stickAll(hits.map((hit) => {
           // 腳一律垂直往下，長度要能碰到地面（例如棉花糖的棍子比身體低）
           const l = hit ? Math.max(len, hit.p.y - minY + len * 0.35) : len;
-          stick(art.leg(l, r, lc, shade(lc, -0.15)), hit, U.clone().negate(), F, r);
-        }
+          return [art.leg(l, r, lc, shade(lc, -0.15)), hit, U.clone().negate(), F, r];
+        }));
         break;
       }
       case 'arms': {
         const len = clamp(H * 0.6, 0.15, 0.35) * k, r = clamp(len * 0.1, 0.02, 0.035);
         const ac = picked || dark;
-        for (const side of ['left', 'right']) {
-          stick(art.arm(len, r, ac), surfAtY(side, 0, minY + H * (P.bodyY ?? 0.55)), outward[side], U, r);
-        }
+        stickAll(['left', 'right'].map((side) => [art.arm(len, r, ac), surfAtY(side, 0, minY + H * (P.bodyY ?? 0.55)), outward[side], U, r]));
         break;
       }
       case 'tail': {
@@ -313,7 +340,7 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
       }
       case 'wings': {
         const s = clamp(Math.max(hf * 2, H) * 0.6, 0.26, 0.5) * k * (P.wingScale ?? 1);
-        for (const side of ['left', 'right']) {
+        stickAll(['left', 'right'].map((side) => {
           const g = art.wing(s, color, shade(color, -0.08));
           if (P.wings === 'back') {
             // 站著的人：翅膀從背後長出來，往兩邊張開
@@ -327,35 +354,37 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
               const from = mid.addScaledVector(S, sgn * span * 0.22).addScaledVector(U, -span * 0.3).addScaledVector(F, -2);
               hit = cast(meshes, from, F.clone());
             } else hit = surfAtY('back', sgn * hs * 0.25, minY + H * (P.bodyY ?? 0.68));
-            stick(g, hit, blend(F.clone().negate(), sideways(sgn), 0.65), U, s * 0.05);
-          } else if (P.wingAt) {
+            return [g, hit, blend(F.clone().negate(), sideways(sgn), 0.65), U, s * 0.05];
+          }
+          if (P.wingAt) {
             // 動物：翅膀接在肩胛，位置是照每個模型、每個姿勢標的（離外框中心往前多少、多高）
             const o = outward[side];
             const from = A.box.getCenter(new THREE.Vector3()).addScaledVector(F, P.wingAt.f).setY(minY + H * P.wingAt.y).addScaledVector(o, 2);
-            stick(g, cast(meshes, from, o.clone().negate()), blend(o, U, 0.25), U, s * 0.06);
-          } else stick(g, surfAtY(side, 0, minY + H * (P.bodyY ?? 0.68)), outward[side], U, s * 0.05);
-        }
+            return [g, cast(meshes, from, o.clone().negate()), blend(o, U, 0.25), U, s * 0.06];
+          }
+          return [g, surfAtY(side, 0, minY + H * (P.bodyY ?? 0.68)), outward[side], U, s * 0.05];
+        }));
         break;
       }
       case 'planeWings': {
         // 飛機：左右各一片機翼，機身頂部靠後面一支尾翼
         const s = clamp(hf * 0.9, 0.25, 0.55) * k;
-        for (const side of ['left', 'right']) {
-          // 零件的 +X 在右邊是往後、在左邊是往前，機翼要往後掠
-          stick(art.planeWing(s, color, side === 'right' ? 1 : -1), surfAtY(side, hf * 0.05, minY + H * 0.42), outward[side], U, s * 0.04);
-        }
-        stick(art.planeTail(s, color), surf('top', -hf * 0.72, 0), U, F, s * 0.03);
+        // 零件的 +X 在右邊是往後、在左邊是往前，機翼要往後掠
+        const ok = stickAll(['left', 'right'].map((side) => [art.planeWing(s, color, side === 'right' ? 1 : -1), surfAtY(side, hf * 0.05, minY + H * 0.42), outward[side], U, s * 0.04]));
+        if (ok) stick(art.planeTail(s, color), surf('top', -hf * 0.72, 0), U, F, s * 0.03);
         break;
       }
       case 'rocketFins': {
-        const s = clamp(Math.min(hf, hs) * 0.9, 0.08, 0.3) * k;
-        if (F.x > 0.5 || A.lying) {
+        const flatRocket = F.x > 0.5 || A.lying;
+        // 橫躺的火箭：尾翼照機身的粗細（寬和高較小的那個）做，才不會比機身還大
+        const s = clamp(flatRocket ? Math.min(H, hs * 2) * 0.32 : Math.min(hf, hs) * 0.9, 0.05, 0.3) * k;
+        if (flatRocket) {
           // 橫躺的火箭：尾翼在尾端的兩側和上面，火箭頭是前方
-          for (const side of ['left', 'right']) stick(art.rocketFin(s, color), surfAtY(side, -hf * 0.7, minY + H * 0.5), outward[side], F, s * 0.1);
-          stick(art.rocketFin(s, color), surf('top', -hf * 0.7, 0), U, F, s * 0.1);
+          const ok = stickAll(['left', 'right'].map((side) => [art.rocketFin(s, color), surfAtY(side, -hf * 0.7, minY + H * 0.5), outward[side], F, s * 0.1]));
+          if (ok) stick(art.rocketFin(s, color), surf('top', -hf * 0.7, 0), U, F, s * 0.1);
         } else {
           // 直立的火箭：尾翼圍著底部（兩側和背面），火箭頭朝上
-          for (const side of ['left', 'right', 'back']) stick(art.rocketFin(s, color), surfAtY(side, 0, minY + s * 0.75), outward[side], U, s * 0.1);
+          stickAll(['left', 'right', 'back'].map((side) => [art.rocketFin(s, color), surfAtY(side, 0, minY + s * 0.75), outward[side], U, s * 0.1]));
         }
         break;
       }
@@ -429,18 +458,35 @@ export function addLikeness(model, recipe, { ground = true, force = false } = {}
         const len = clamp(H * 0.8, 0.15, 0.45) * k, r = clamp(Math.min(hf, hs) * 0.09, 0.012, 0.03);
         for (let i = 0; i < n; i++) {
           const a = (i / n) * PI * 2;
-          const hit = surf('bottom', Math.cos(a) * hf * 0.55, Math.sin(a) * hs * 0.55);
+          let hit = null;
+          for (const t of [0.55, 0.4, 0.7, 0.25]) { hit = under(Math.cos(a) * hf * t, Math.sin(a) * hs * t); if (hit) break; }
           const l = hit ? Math.max(len, hit.p.y - minY + len * 0.3) : len;
           stick(art.tentacle(l, r, tint), hit, U.clone().negate(), S.clone().multiplyScalar(Math.cos(a)).addScaledVector(F, -Math.sin(a)), r * 0.5);
         }
         break;
       }
     }
+    // 每一件記下自己是哪種零件（檢查頁、之後場景裡要認零件時用）
+    out.children.forEach((o) => { o.userData.part ??= part.id; });
   }
 
   // 輪子、腳、觸手會伸到地面以下：整組往上抬，讓最低點落在地上
   model.updateMatrixWorld(true);
   const all = new THREE.Box3().setFromObject(model);
-  if (ground && all.min.y < -1e-4) model.children.forEach((o) => { o.position.y -= all.min.y; });
+  // 場景要用的：lift 是本體被抬高多少（貼紙跟著抬）；h 改成加上零件後的高度；零件的網格做記號（別的物件不會疊在翅膀、光環上）
+  const lift = ground && all.min.y < -1e-4 ? -all.min.y : 0;
+  if (lift) model.children.forEach((o) => { o.position.y += lift; });
+  model.userData.lift = lift;
+  // 零件眼睛的位置和看的方向（模型自己的座標）：場景「從物件的位置看」用
+  model.updateMatrixWorld(true);
+  const eyeParts = out.children.filter((c) => c.userData.part === 'eyes');
+  if (eyeParts.length === 2) {
+    const mid = eyeParts[0].getWorldPosition(new THREE.Vector3()).add(eyeParts[1].getWorldPosition(new THREE.Vector3())).multiplyScalar(0.5);
+    // 眼睛貼在兩側的（長條麵包）往頭的方向看
+    model.userData.look = { p: model.worldToLocal(mid).toArray(), dir: F.toArray() };
+  }
+  model.userData.h = all.max.y - all.min.y;
+  out.children.forEach((c) => { if (!SHAPERS.includes(c.userData.part)) c.traverse((o) => { if (o.isMesh) o.userData.likenessPart = true; }); }); // 屋頂照樣可以放東西
+  model.updateMatrixWorld(true);
   return report;
 }

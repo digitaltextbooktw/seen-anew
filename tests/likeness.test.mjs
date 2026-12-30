@@ -83,3 +83,13 @@ test('輸入要是認得的素材和一句話', () => {
   assert.equal(validateLikenessInput({ asset: 'sponge', pose: '', object: '菜瓜布', text: 'x'.repeat(81) }), null);
   assert.equal(validateLikenessInput({ asset: 'sponge', pose: '', object: '菜瓜布', text: '像汽車', extra: 1 }), null);
 });
+
+test('多角度檢查後訂的規則：魚鰭和尾巴擇一，接不住的零件不給', () => {
+  const banana = { asset: 'banana', pose: '', object: '香蕉', text: '香蕉像海豚' };
+  assert.deepEqual(ids(validateLikeness(answer('creature', [part('fins'), part('tail')]), banana)).filter((x) => ['fins', 'tail'].includes(x)), ['fins']);
+  assert.ok(!allowedParts('cake').includes('roof'));
+  assert.ok(!allowedParts('cake').includes('rocketFins'));
+  assert.ok(!allowedParts('school').includes('arms'));
+  assert.ok(!allowedParts('bowl').includes('wheels'));
+  assert.ok(!allowedParts('schoolbag').includes('headlights'));
+});
